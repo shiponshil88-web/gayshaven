@@ -3,7 +3,7 @@ import { traffic } from "./traffic";
 import { body } from "./physics";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { box, group, sign, person, city, car, suv, vehicle } from "./city";
+import { box, group, sign, person, strideLegs, walkingSurface, city, car, suv, vehicle } from "./city";
 import {
   base,
   height,
@@ -11,7 +11,7 @@ import {
   places,
   State,
   mountain,
-  inForest, forestCenter, districtZ, station, cellX, northEdge, gym, fuelStation, hospital, cinemaX, suspension, onGravel,
+  inForest, forestCenter, districtZ, station, cellX, northEdge, gym, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ, roofY, onRoof, hospital, cinemaX, suspension, onGravel,
   eventTime,
   Peer,
 } from "./shared";
@@ -29,7 +29,7 @@ interface UI {
 export type Engine = ReturnType<typeof start>;
 export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const scene = new T.Scene(),
-    renderer = new T.WebGLRenderer({ antialias: true }),
+    renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }),
     cam = new T.PerspectiveCamera(75, 1, 0.035, 650),
     canvas = renderer.domElement;
   root.replaceChildren(canvas);
@@ -49,6 +49,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     cab = cockpit(scene, renderer),
     skyBox = sky(scene);
   const pos = {
+      rooftop: false,
       contacts: [0,0,0],
       park: { x: 0, z: 0, a: 0 },
       pitch: 0,
@@ -280,7 +281,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     pos.a = 0;
     pos.ride = "";
     resetMotion();
-    look = pitch = 0;
+    look = 0;
+    pitch = x===parkX ? .15 : 0;
     raceTime = 0;
     if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
@@ -309,7 +311,30 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const near = (x: number, z: number, r = 5.75) =>
     Math.hypot(x - pos.x, z - pos.z) < r;
   const down = (k: string) => Number(pressed.has(k));
+  let photoMode=false, orbit=0, elevation=.24, zoom=5, distance=5;
+  let subject:T.Group|undefined, subjectKey="";
+  function photoView(enabled:boolean){
+    photoMode=enabled;
+    blur();
+    if(enabled){
+      orbit=pos.a; elevation=near(parkX,parkZ,52)?.07:.24;
+      zoom=distance=pos.drive||pos.ride?8:4.5;
+    }else if(subject) subject.visible=false;
+  }
+  function wheel(e:WheelEvent){
+    if(!photoMode)return;
+    e.preventDefault();
+    zoom=clamp(zoom*Math.exp(e.deltaY*.0014),pos.drive||pos.ride?4:1.6,32);
+  }
+  canvas.addEventListener('wheel',wheel,{passive:false});
   function mouse(e: MouseEvent) {
+    if(photoMode){
+      if(e.buttons&1){
+        orbit-=e.movementX*.006;
+        elevation=clamp(elevation+e.movementY*.005,-.38,1.49);
+      }
+      return;
+    }
     if (ui.paused() || (document.pointerLockElement !== canvas && !e.buttons))
       return;
     const k = ui.sensitivity() * 0.0022;
@@ -375,6 +400,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     pressed.add(key);
     if (key === "e") interact();
+    if ((key==="v" || key==="f") && (pos.rooftop || (!pos.drive && !pos.ride && near(towerX,towerZ,12.8)))) return ui.toast("Step outside to drive");
     if (key === "v") {
       if (pos.drive || pos.ride || (s.me.car && s.me.fuel)) resetMotion();
       if (pos.drive || pos.ride) {
@@ -439,6 +465,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   canvas.addEventListener("click", click);
   window.addEventListener("resize", resize);
   function valid(x: number, z: number) {
+    if(pos.rooftop) return onRoof(x,z);
     const jail=ui.state().me.jail;
     if(jail && (jail.stage || abs(x-cellX(jail.cell))>2.5 || z<154.55 || z>159.5))return false;
     const r = pos.drive ? (ui.state().me.suv ? 1.22 : 1.06) : 0.36;
@@ -448,6 +475,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       z < northEdge
     )
       return false;
+    if(pos.drive && Math.hypot(x-towerX,z-towerZ)<13.7)return false;
     return !land.blocked(x, z, r);
   }
   function loop(t: number) {
@@ -554,6 +582,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       pos.a = 0;
       speed = 0;
     }
+    if(pos.rooftop && (!onRoof(pos.x,pos.z) || pos.drive || pos.ride || jail)) pos.rooftop=false;
     const paused = !!filling || ui.paused() || !!me?.resting || waiting || me?.hp === 0;
     if (paused) blur();
     if (!s.me.fuel && pos.drive) speed = 0;
@@ -642,12 +671,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       actor,
       parked,
       !!s.me.suv,
-      visible,
+      visible.filter(p=>!p.rooftop),
       dt,
       valid,
       (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
-      !!pos.ride,
+      !!pos.ride || pos.rooftop,
     );
+    if(pos.rooftop){
+      if(valid(actor.x+dx,actor.z))actor.x+=dx;
+      if(valid(actor.x,actor.z+dz))actor.z+=dz;
+    }
     if (!pos.ride) {
       pos.x = actor.x;
       pos.z = actor.z;
@@ -710,7 +743,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       chassis.pitch += (wheels.pitch-chassis.pitch)*response;
       chassis.roll += (wheels.roll-chassis.roll)*response;
     } else chassis = undefined;
-    const ground = chassis?.y ?? height(x,z), rise = chassis?.pitch ?? 0, roll = chassis?.roll ?? 0;
+    const ground = pos.rooftop ? roofY+.06 : chassis?.y ?? height(x,z), rise = chassis?.pitch ?? 0, roll = chassis?.roll ?? 0;
     cam.position.set(
       x + cos(a) * (inside ? seat : sin(bob) * 0.034 * stride),
       ground +
@@ -734,6 +767,29 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       cam.position.set(u-3.4,3.25,v+1.35);
       cam.lookAt(u-6,1,v-2);
     }
+    if(photoMode){
+      const lookNow=me??s.me.look;
+      const model=pos.ride ? owner?.model : s.me.model;
+      const custom=cache.get(model||'');
+      const carType=pos.ride ? owner?.variant??(big?4:0) : variant;
+      if(model && !custom)load(model);
+      const key=inside ? [carType,custom?.uuid,parked.uuid,pos.ride].join() : [lookNow.body,lookNow.skin,lookNow.hair,lookNow.shirt].join();
+      if(!subject || key!==subjectKey){
+        if(subject)scene.remove(subject);
+        subjectKey=key;
+        subject=inside ? pos.drive ? parked.clone() : custom?.clone()??vehicle(scene,carType) : person(scene,lookNow);
+        scene.add(subject);
+      }
+      subject.visible=true;
+      const surface=pos.rooftop || inside ? 0 : walkingSurface(land.sidewalks,x,z);
+      subject.position.set(x,ground+(inside?0:pos.jump+surface),z);
+      subject.rotation.set(rise,a+(inside?0:PI),roll,'YXZ');
+      distance=T.MathUtils.damp(distance,zoom,10,dt);
+      const radius=distance*cos(elevation), focus=subject.position.y+1;
+      const cx=x+sin(orbit)*radius, cz=z+cos(orbit)*radius;
+      cam.position.set(cx,max((pos.rooftop?roofY:height(cx,cz))+.22,focus+distance*sin(elevation)),cz);
+      cam.lookAt(x,focus,z);
+    }
     skyBox.dome.position.copy(cam.position);
     skyBox.uniforms.day.value = day;
     skyBox.uniforms.time.value = angle;
@@ -742,7 +798,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     skyBox.uniforms.drift.value = t * 0.00044;
     land.illuminate(x, z);
     cinema(abs(x - cinemaX) < 9.8 && z > districtZ-7.88 && z < districtZ+7.95);
-    fog.density = phantom.visible ? 0.009 : 0.0035;
+    fog.density = pos.rooftop ? 0.00045 : phantom.visible ? 0.009 : 0.0035;
     fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
     sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46);
     sun.intensity = day * 2.4;
@@ -861,11 +917,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
           : person(scene, p);
         scene.add(g);
         sign(g, p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
-        g.position.set(p.x, height(p.x, p.z) + (p.jump || 0), p.z);
+        g.position.set(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)) + (p.jump || 0), p.z);
         others.set(p.id, (v = { g, key }));
       }
+      const oldX=v.g.position.x, oldZ=v.g.position.z;
+      if(!!p.rooftop!==!!v.g.userData.rooftop){
+        v.g.userData.rooftop=p.rooftop;
+        v.g.position.set(p.x,p.rooftop?roofY+.06:height(p.x,p.z),p.z);
+      }
       v.g.position.lerp(
-        new T.Vector3(p.x, height(p.x, p.z) + (p.jump || 0), p.z),
+        new T.Vector3(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)) + (p.jump || 0), p.z),
         min(1, dt * 10),
       );
       const slope = p.drive ? suspension(p.x,p.z,p.a,!!p.suv) : undefined;
@@ -873,9 +934,11 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if (p.resting) lieDown(v.g,p);
       if (!p.drive) {
         head(v.g, p);
-        const arm = v.g.children[2];
+        strideLegs(v.g,p.jump||p.resting?0:Math.hypot(v.g.position.x-oldX,v.g.position.z-oldZ),dt);
+        const arm = v.g.getObjectByName("leftArm")!;
         arm.rotation.x = now - (p.punchAt || 0) < 230 ? -1.5 : 0;
       }
+      v.g.children.at(-1)!.visible=!photoMode;
       v.g.children
         .at(-1)!
         .quaternion.copy(v.g.quaternion)
@@ -884,6 +947,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     let hint = "",
       zone =
+        near(parkX,parkZ,52)?"Ittihad Square Park":near(towerX,towerZ,15)?"Qasim Real Estates":near(fuelStation,fuelZ,16)?"Fuel Station":
         abs(x-station)<13 && abs(z-districtZ)<12 ? "Police Station" : inForest(z)
           ? "Poop Elisha Forest"
           : z <= mountain
@@ -922,7 +986,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         interact = () => ui.open("dealer");
       }
     }
-    if (near(fuelStation, 85, 12)) {
+    if (near(fuelStation, fuelZ, 12)) {
       if (s.me.wantedUntil) hint="Lose the police before refueling";
       else if(pos.ride) hint="Driver only";
       else if (s.me.car) prompt("Shuhaib · Fill tank · 30 s · 20 CC", "fuel");
@@ -933,6 +997,20 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (near(gym+8, 72, 4)) {
       hint = "E  ·  Set Coach Siraj photo";
       interact = () => ui.open("coach");
+    }
+    if(!inside && !pos.rooftop && near(towerX+4.5,towerZ+3,2.8) && z>towerZ+2){
+      hint="E  ·  Set Qasim photo";
+      interact=()=>ui.open("qasim");
+    }
+    if(!inside && (pos.rooftop ? near(towerX,towerZ+8.65,3) : z>towerZ+2 && near(towerX,towerZ+3,2.65))){
+      hint=pos.rooftop ? "E  ·  Lift to lobby" : "E  ·  Lift to helipad";
+      interact=()=>{
+        pos.rooftop=!pos.rooftop;
+        resetMotion();
+        pos.x=towerX; pos.z=towerZ+(pos.rooftop?8.4:4.4);
+        pos.a=pos.rooftop?0:PI; pitch=pos.rooftop?-.28:0;
+        ui.ping(420);
+      };
     }
     lockId = undefined;
     if (!inside && (z < mountain || inForest(z)))
@@ -1102,8 +1180,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     barrel.visible = gun.visible =
       !!me?.armed && !jail && !me.resting && !inside && !ring && !held.visible;
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
-    cab.g.visible = inside;
-    if (inside) {
+    if(photoMode) held.visible=fist.visible=gun.visible=barrel.visible=dirt.visible=false;
+    cab.g.visible = inside && !photoMode;
+    if (cab.g.visible) {
       cab.g.position.set(x, ground + eye, z);
       cab.g.rotation.set(rise, a, roll, "YXZ");
       cab.draw(driver?.speed ?? speed, turn, !!pos.ride, big);
@@ -1116,6 +1195,15 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
 
     lock,
     photo: land.photo,
+    portrait: land.portrait,
+    photoView,
+    capture(){
+      if(!photoMode)return;
+      const link=document.createElement('a');
+      link.download=`GaysHaven-${Date.now()}.png`;
+      link.href=renderer.domElement.toDataURL('image/png');
+      link.click();
+    },
     result: (n: string) => {
       if (n.includes("Pickaxe")) hasPick = true;
       if (n.startsWith("Elisha ·")) splat = performance.now() + 1500;
@@ -1159,6 +1247,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       window.removeEventListener("resize", resize);
       window.removeEventListener("blur", blur);
       canvas.removeEventListener("click", click);
+      canvas.removeEventListener("wheel",wheel);
       cinema(false);
       cab.dispose();
       renderer.dispose();

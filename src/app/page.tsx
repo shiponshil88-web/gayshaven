@@ -1,6 +1,9 @@
 "use client";
+import masculine from "./masculine.webp";
+import feminine from "./feminine.webp";
 import { useEffect, useRef, useState } from "react";
 import {
+  Camera,
   ArrowRight,
   BookOpen,
   Check,
@@ -31,7 +34,7 @@ import {
   hair,
   colors,
   outfits,
-  places,
+  places, parkX, parkZ, fuelStation, fuelZ,
   fleet,
   eventTime,
   mountain,
@@ -45,6 +48,12 @@ function Portrait({ look: l }: { look: Look }) {
   useEffect(() => {
     const im = new Image();
     let gone = false;
+    let fallback=false;
+    im.onerror=()=>{
+      if(gone||fallback)return;
+      fallback=true;
+      im.src=(l.body?feminine:masculine).src;
+    };
     im.onload = () => {
       if (gone) return;
       const c = ref.current!,
@@ -69,7 +78,7 @@ function Portrait({ look: l }: { look: Look }) {
           r = d[i],
           g = d[i + 1],
           b = d[i + 2];
-        const top = l.body
+        const top = fallback ? y<.224 && (x<.38||y<.102||x>.616) : l.body
           ? y < 0.336 && (x < 0.46 || y < 0.128 || (x > 0.61 && y < 0.23))
           : y < 0.13 && (x < 0.49 || y < 0.064 || (x > 0.6 && y < 0.1));
         if (top && l.hair && r < 140) {
@@ -78,8 +87,8 @@ function Portrait({ look: l }: { look: Look }) {
           for (let j = 0; j < 3; j++)
             d[i + j] *= Math.pow(tone[j] / [203, 137, 90][j], 0.8);
         } else if (
-          y > (l.body ? 0.32 : 0.25) &&
-          y < (l.body ? 0.65 : 0.78) &&
+          y > (fallback ? .23 : l.body ? 0.32 : 0.25) &&
+          y < (fallback ? .739 : l.body ? 0.65 : 0.78) &&
           l.shirt &&
           r < g * 1.3 + 6 &&
           r < 145
@@ -126,6 +135,7 @@ const controls = [
   ["V", "Enter / exit car"],
   ["F", "Join nearby driver"],
   ["M", "Live GPS"],
+  ["P", "Photo Mode · drag to orbit, scroll to zoom"],
   ["B", "Instructions"],
   ["C", "Character"],
   ["T", "Chat"],
@@ -154,6 +164,7 @@ export default function Page() {
     [zone, Z] = useState(""),
     [busy, B] = useState(false),
     [connection, O] = useState("Connecting"),
+    [qasim,setQasim]=useState(""),
     [coach, I] = useState(""),
     [chatAt, J] = useState(0);
   const game = useRef<Engine | null>(null),
@@ -199,6 +210,7 @@ export default function Page() {
   function open(s: string) {
     D(false);
     if (s && document.pointerLockElement) document.exitPointerLock();
+    if(s==="photo" || ui.current==="photo") game.current?.photoView(s==="photo");
     ui.current = s;
     M(s);
     if (!s) game.current?.lock();
@@ -211,6 +223,7 @@ export default function Page() {
       timeout = 0;
     const key = (localStorage.ghKey ??= crypto.randomUUID());
     I(localStorage.ghPhoto || "");
+    setQasim(localStorage.ghQasim || "");
     const local = document.querySelector("[data-local-game]")
       ? localWorld()
       : null;
@@ -273,6 +286,11 @@ export default function Page() {
     function keys(e: KeyboardEvent) {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
+      if(ui.current==="photo"){
+        if(k==="p" || k==="escape")close();
+        else if(k==="enter"){e.preventDefault();game.current?.capture();}
+        return;
+      }
       if (k === "alt" && live.current && !ui.current) {
         e.preventDefault();
         document.exitPointerLock?.();
@@ -288,6 +306,7 @@ export default function Page() {
           {
             b: "book",
             m: "map",
+            p: "photo",
             c: "creator",
             t: "chat",
             escape: "settings",
@@ -656,7 +675,7 @@ export default function Page() {
                 <MessageSquare /> T · Chat
               </button>
             </div>
-            <span>M · Live GPS　 B · Book　 C · Character　 Esc · Menu</span>
+            <span>P · Photo　 M · Live GPS　 B · Book　 C · Character　 Esc · Menu</span>
           </div>
           {bout?.ids.includes(state.id) ? (
             <div className="teams fight">
@@ -690,7 +709,12 @@ export default function Page() {
           )}
         </div>
       )}
-      {menu && menu !== "creator" && (
+      {menu==="photo" && <div className="photoTools">
+        <span>Drag to orbit · Scroll to zoom</span>
+        <button aria-label="Save PNG" title="Save PNG · Enter" onClick={()=>game.current?.capture()}><Camera /></button>
+        <button onClick={close}><X /> Exit · P</button>
+      </div>}
+      {menu && menu !== "photo" && menu !== "creator" && (
         <div className={menu === "chat" ? "overlay corner" : "overlay"}>
           <section className={"panel modal " + menu}>
             <div className="row">
@@ -706,6 +730,7 @@ export default function Page() {
                       map: "City map",
                       chat: "Live chat",
                       coach: "Coach Siraj",
+                      qasim: "Qasim Real Estates",
                     } as Record<string, string>
                   )[menu]
                 }
@@ -877,9 +902,10 @@ export default function Page() {
                 />
               </>
             )}
-            {menu === "coach" && (
+            {(menu === "coach" || menu === "qasim") && (
               <>
-                {coach && <img alt="Coach Siraj" width="180" src={coach} />}
+                {menu==="qasim" && qasim && <img alt="Qasim" width="180" src={qasim}/> }
+                {menu==="coach" && coach && <img alt="Coach Siraj" width="180" src={coach} />}
                 <label>Choose a local photo (under 2 MB)</label>
                 <input
                   type="file"
@@ -890,9 +916,17 @@ export default function Page() {
                       return toast("Choose a smaller photo");
                     const reader = new FileReader();
                     reader.onload = () => {
-                      I(String(reader.result));
-                      localStorage.ghPhoto = reader.result;
-                      game.current?.photo();
+                      try {
+                        if(menu==="qasim"){
+                          localStorage.ghQasim=reader.result;
+                          setQasim(String(reader.result));
+                          game.current?.portrait();
+                        }else{
+                          localStorage.ghPhoto=reader.result;
+                          I(String(reader.result));
+                          game.current?.photo();
+                        }
+                      }catch{toast("Not enough local space · choose a smaller image");}
                     };
                     reader.readAsDataURL(f);
                   }}
@@ -902,7 +936,7 @@ export default function Page() {
           </section>
         </div>
       )}
-      {notice && <div className="toast">{notice}</div>}
+      {menu!=="photo" && notice && <div className="toast">{notice}</div>}
       <div className="mobile">
         <Logo />
         Play on a PC with a keyboard and mouse.
@@ -990,12 +1024,18 @@ function Gps({
           fill="#665444"
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
-          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M145 110V-185`} />
+          <path d={`M0 ${fuelZ}H${fuelStation+11}`}/>
+          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M145 110V-185`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}
         </g>
         <path d={`M0 ${forestCenter}V${northEdge}`} stroke="#b19d7b" strokeWidth="7" />
+        <circle cx={parkX} cy={parkZ} r="50" fill="#366c44" />
+        <circle cx={parkX} cy={parkZ} r="18" fill="#3c93be" stroke="#ded1ac" strokeWidth="5" />
+        {[["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+          <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
+        ))}
         {places.map(([n, u, v]) => (
           <circle key={n} cx={u} cy={v} r={r * 0.025} fill="white" />
         ))}

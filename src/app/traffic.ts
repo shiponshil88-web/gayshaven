@@ -1,3 +1,4 @@
+import { strideLegs, walkingSurface } from "./city";
 import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
 import { height, forestCenter, mountain, forest, type Peer } from "./shared";
@@ -193,8 +194,17 @@ export function traffic(
           }
     }
     for (const { g, b, lift, cruise } of agents) {
-      g.position.set(b.x, height(b.x, b.z) + lift, b.z);
-      if (cruise) g.rotation.y = b.a;
+      let floor = lift;
+      if (!b.vehicle) {
+        const dx=b.x-g.position.x, dz=b.z-g.position.z;
+        const distance=Math.hypot(dx,dz);
+        if(cruise) {
+          floor=walkingSurface(sidewalks,b.x,b.z);
+          if(distance>0.0001 && distance<1) g.rotation.y=Math.atan2(dx,dz);
+        }
+        strideLegs(g,distance,dt);
+      } else if (cruise) g.rotation.y = b.a;
+      g.position.set(b.x, height(b.x,b.z)+floor,b.z);
     }
     showcase.position.set(display.x, height(display.x, display.z), display.z);
     if (park.visible)

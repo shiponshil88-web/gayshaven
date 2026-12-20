@@ -11,7 +11,7 @@ import {
   ThrowTarget,
   Bout,
   eventTime,
-  inForest, gym, hospital, cellX, insideVilla, Invitation, VillaEvent,
+  inForest, onRoof, gym, hospital, cellX, insideVilla, Invitation, VillaEvent,
   mountain,
 } from "../../shared";
 
@@ -239,6 +239,7 @@ async function tick(b: Record<string, any>) {
       p.drive && Number.isFinite(b.speed)
         ? Math.max(-15, Math.min(55, b.speed))
         : 0;
+    p.rooftop = !!b.rooftop && !p.drive && !p.ride && onRoof(p.x,p.z);
     p.jump =
       !p.drive && Number.isFinite(b.jump)
         ? Math.max(0, Math.min(2, b.jump))

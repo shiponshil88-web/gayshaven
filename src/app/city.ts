@@ -1,3 +1,4 @@
+import { landmarks } from "./landmarks";
 import * as T from "three";
 import {
   height,
@@ -8,7 +9,7 @@ import {
   Look,
   base,
   mountain,
-  station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation,
+  station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
 } from "./shared";
 export type Parent = T.Object3D;
 const cube = new T.BoxGeometry(),
@@ -113,14 +114,59 @@ export function sign(
   mesh.rotation.y = rot;
   return mesh;
 }
+// Equal rigid links: solve the knee angle for a level sole at the requested contact.
+function poseLeg(hip:T.Object3D, forward:number, lift:number) {
+  const down = 0.775-lift;
+  const lean = -Math.atan2(forward,down);
+  const bend = Math.acos(Math.min(1,Math.hypot(forward,down)/0.81));
+  const knee = hip.children[0];
+  hip.rotation.x = lean-bend;
+  knee.rotation.x = 2*bend;
+  knee.children[0].rotation.x = -lean-bend;
+}
+export function walkingSurface(sidewalks:number[][], x:number,z:number) {
+  if(sidewalks.some(([cx,cz,w,d])=>Math.abs(x-cx)<=w && Math.abs(z-cz)<=d))return .155;
+  if(x<=towerX && z>=towerZ-3){
+    const curve=Math.hypot(x-towerX,z-towerZ+3);
+    if(curve>=16.2 && curve<=28)return curve<18 ? .154 : .062;
+  }
+  const towerDistance=Math.hypot(x-towerX,z-towerZ);
+  if(towerDistance<=13)return .05;
+  const parkDistance=Math.hypot(x-parkX,z-parkZ);
+  if(parkDistance<14.5)return .13;
+  if(parkDistance<=51)return .054;
+  if(Math.abs(x-fuelStation)<13 && Math.abs(z-fuelZ)<7)return .055;
+  if((Math.abs(x)<=5 && z<=212) || (Math.abs(z-96)<=5 && x>=-790 && x<=680) ||
+    (Math.abs(x)<=106 && [163,60,-60,-36,-12,12,36].some(cz=>Math.abs(z-cz)<=5)))return .065;
+  return 0;
+}
+export function strideLegs(g:T.Group, distance:number, dt:number) {
+  if(g.userData.seated) return;
+  const gait = g.userData;
+  const moving = distance>dt*0.06 && distance<1;
+  gait.weight = T.MathUtils.damp(gait.weight??0,moving?1:0,22,dt);
+  // Each supporting foot travels backwards at exactly the root speed.
+  gait.phase = ((gait.phase??0)+(moving?Math.min(distance,dt*3.8)/0.88:0))%1;
+  for (const [i,name] of ["leftHip","rightHip"].entries()) {
+    const hip=g.getObjectByName(name);
+    if(!hip) continue;
+    const phase=(gait.phase+i*0.5)%1, swing=phase>=0.5, f=phase*2%1;
+    const z=swing ? -0.22-0.44*f+0.88*f*f*(3-2*f) : 0.22-0.44*f;
+    poseLeg(hip,z*gait.weight,swing?0.145*Math.sin(Math.PI*f)**2*gait.weight:0);
+  }
+}
 export function person(p: Parent, l: Look = base) {
   const g = group(p),
     s = skin[l.skin],
     t = colors[l.shirt];
   for (const i of [-1, 1]) {
-    box(g, "#252531", i * 0.14, 0.46, 0, 0.23, 0.83, 0.27);
-    box(g, "#dedddd", i * 0.14, 0.075, 0.055, 0.24, 0.15, 0.39);
-    box(g, s, i * 0.32, 1, 0, 0.12, 0.57, 0.14);
+    const hip = group(g, i*0.14, 0.85, 0);
+    hip.name = i<0 ? "leftHip" : "rightHip";
+    const knee = group(hip,0,-0.405,0), ankle = group(knee,0,-0.405,0);
+    for (const joint of [hip,knee]) box(joint,"#252531",0,-0.2,0,0.23,0.44,0.27);
+    box(ankle,"#dedddd",0,0,0.055,0.24,0.15,0.39);
+    poseLeg(hip,0,0);
+    box(g, s, i * 0.32, 1, 0, 0.12, 0.57, 0.14).name = i<0 ? "leftArm" : "rightArm";
     box(g, t, i * 0.32, 1.26, 0, 0.17, 0.28, 0.23);
     box(g, "#292427", i * 0.072, 1.61, 0.177, 0.043, 0.028, 0.025);
   }
@@ -467,7 +513,7 @@ export function city(scene: T.Scene) {
   street("Cinema · Police ↓", -348,104,6);
   street("← Police Station", -219,177);
   street("Cinema →", -294,177);
-  street("← Fuel · Siraj Gym", -169,89,6);
+  street("← Siraj Gym", -169,89,6);
   street("Hospital · Dealership →", -245,89,7);
   b(dirt,30,0.02,forestCenter,50,0.06,6);
   street("← Dealership · Hospital · Gym", -12, 89, 8);
@@ -478,15 +524,16 @@ export function city(scene: T.Scene) {
   for (const x of [-95, -48, 48, 95]) road(x, 160, 110, true);
   for (const z of [-50, -28, -4, 20, 44, 69, 87, 105, 155, 171])
     for (let i = -4; i <= 4; i++) b("#f6f4ee", i, 0.124, z, 0.58, 0.026, 3.2);
-  for (const x of [hospital, fuelStation, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym])
+  for (const x of [hospital, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym])
     for (let i = -4; i <= 4; i++)
       b("#f6f4ee", x, 0.124, 96 + i, 3.1, 0.026, 0.58);
   for (let z = forestCenter + 2; z < 205; z += 32)
     if (z < -156 || z > -60)
       for (const s of [-1, 1]) {
-        lamp(s * 6, z);
+        if(s!==1 || Math.abs(z-fuelZ)>12) lamp(s * 6, z);
         if (
           z < -145 &&
+          !(s===1 && Math.abs(z-fuelZ)<16) &&
           z % 128 !== -94 &&
           z > forest &&
           Math.abs(z - forestCenter) > 24
@@ -600,6 +647,7 @@ export function city(scene: T.Scene) {
   });
   house(-33, -110, 24, 6, 16, "Car Garage");
   house(0, -122, 32, 11, 16, "Palace");
+  street("Kanti Palace", 8,-110);
   b("#d4be93", 0, 11, -122, 13, 11, 13, ball);
   for (const x of [-13, -8, 8, 13]) b("#ffefd7", x, 5, -113, 1.5, 10, 1.5, cyl);
   street("← Highway →", -7, -100);
@@ -607,7 +655,10 @@ export function city(scene: T.Scene) {
   street("Green Hill", 8, -75);
   street("Green Hill", -8, -75);
   house(-57, 78, 35, 6, 19, "Jidan Uddin • Dealership");
-  house(fuelStation, 79, 21, 5, 13, "Shuhaib • Fuel");
+  b(asphalt,21,0.025,fuelZ,32,0.06,14);
+  street("Fuel Station →", 10, fuelZ+12, 7);
+  street("Fuel Station", 31, fuelZ+7, 7);
+  house(fuelStation, fuelZ-13, 21, 5, 13, "Shuhaib • Fuel");
   house(16, 152, 14, 5, 9, "Food • 5 CC");
   function desk(x: number, z: number, name: string, shirt: number) {
     b("#654633", x, 0.51, z, 4, 1, 1);
@@ -617,25 +668,25 @@ export function city(scene: T.Scene) {
     b("#373644", x, 0.36, z - 1, 0.8, 0.72, 0.85);
     const g = resident(shirt);
     g.position.set(x, 0, z - 1);
-    for (const leg of g.children)
-      if (leg.position.y < 0.9 && leg.name !== "head") {
-        leg.position.z += 0.38;
-        leg.position.y += 0.23;
-        leg.scale.y *= 0.58;
-      }
+    g.userData.seated = true;
+    for (const leg of g.children) if (leg.name.endsWith("Hip")) {
+      leg.rotation.x=-Math.PI/2;
+      leg.children[0].rotation.x=Math.PI/2;
+      leg.children[0].children[0].rotation.x=0;
+    }
     sign(g, name, 0, 2.11, 0, 2);
   }
   desk(-57, 72, "Jidan", 2);
-  desk(fuelStation, 76, "Shuhaib", 1);
+  desk(fuelStation, fuelZ-16, "Shuhaib", 1);
   for (const x of [fuelStation-7, fuelStation+7])
     for (let i = 0; i < 4; i++) {
-      b("#75593d", x, 0.45 + i * 0.65, 79, 3, 0.13, 1);
+      b("#75593d", x, 0.45 + i * 0.65, fuelZ-13, 3, 0.13, 1);
       for (let j = -2; j <= 2; j++)
         b(
           colors[(i + j + 6) % 6],
           x + j * 0.54,
           0.73 + i * 0.65,
-          79,
+          fuelZ-13,
           0.34,
           0.43,
           0.5,
@@ -726,7 +777,8 @@ export function city(scene: T.Scene) {
     [gym, 73, 0xffefe1],
     [gym, 84, 0xa6cfff],
     [-57, 79, 0xfff4df],
-    [fuelStation, 80, 0xfff4df],
+    [fuelStation, fuelZ-12, 0xfff4df],
+    [towerX, towerZ+7, 0xfff4df],
   ];
   function illuminate(x: number, z: number) {
     let nearest = 28;
@@ -735,15 +787,16 @@ export function city(scene: T.Scene) {
       if (distance < nearest) {
         nearest = distance;
         bulb.color.setHex(color);
-        bulb.position.set(u, 4.7, v);
+        bulb.position.set(u, height(u,v)+4.7, v);
       }
     }
     bulb.intensity = Math.min(1, (28 - nearest) / 9) * 62;
   }
-  for (const x of [fuelStation-5, fuelStation+5]) b("#dd4039", x, 1, 89, 1, 2, 1);
+  for (const x of [fuelStation-5, fuelStation+5]) b("#dd4039", x, 1, fuelZ-3, 1, 2, 1);
   for (const x of [-76, -25, 25, 76])
     for (const z of [122, 142, 183, 206]) {
       const h = 30 + rand() * 76;
+      if(x===towerX && z===142) continue;
       b("#263546", x, h / 2, z, 23, h, 15);
       block(x, z, 23, 15);
       for (let j = 2; j < h - 2; j += 3) b(glass, x, j, z, 23.3, 1.78, 15.3);
@@ -899,7 +952,7 @@ export function city(scene: T.Scene) {
       x = (rand() - 0.5) * 620;
     if (Math.abs(x) < (z < -137 ? 12 : 168) || (z > 63 && z < 106))
       continue;
-    tree(x, z);
+    if (Math.hypot(x-parkX,z-parkZ)>54 && !(x>5 && x<40 && Math.abs(z-fuelZ)<23)) tree(x, z);
   }
   for (let j = 0; j < 5; j++)
     for (const x of [-65, -36, 36, 65]) tree(x, 24 * j - 48);
@@ -967,6 +1020,8 @@ export function city(scene: T.Scene) {
     b("#393538", 24 + j * 7, 1, forestCenter-4, 1.3, 1, 1);
   }
   b("!#ff952a", 22, 0.6, forestCenter-6, 1, 1.8, 1, cone);
+  street("Ittihad Square Park",parkX+6,89,8);
+  const portrait=landmarks(scene,fixed,block);
   const batches = new Map<string, T.Mesh[]>();
   for (const m of fixed.children as T.Mesh[]) {
     const k =
@@ -995,6 +1050,7 @@ export function city(scene: T.Scene) {
     cells.get(key)!.push(obstacle);
   }
   function blocked(x: number, z: number, r: number) {
+    if(Math.hypot(x-parkX,z-parkZ)<11.5+r) return true;
     const cell = Math.floor(z / 20);
     for (let i = cell - 2; i <= cell + 2; i++)
       if (
@@ -1021,6 +1077,7 @@ export function city(scene: T.Scene) {
     blocks,
     glass,
     light,
+    portrait,
     photo,
     pool,
   };

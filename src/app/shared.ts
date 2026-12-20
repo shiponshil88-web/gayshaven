@@ -35,18 +35,21 @@ export type Look = typeof base;
 export const forestCenter = 56 - 5000, forest = forestCenter + 128;
 export const inForest = (z: number) => z <= forest && z >= forest - 380;
 export const mountain = 56 - 6000, northEdge = mountain - 2000;
-export const gym = -257, fuelStation = -410, hospital = -157, cinemaX = -207;
+export const gym = -257, fuelStation = 24, fuelZ = -238, hospital = -157, cinemaX = -207;
 export const station = -307, districtZ = 165;
 export const cellX = (index: number) => station - 9 + index * 6;
 export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
+export const towerX = -25, towerZ = 143, roofY = 156;
+export const parkX = 235, parkZ = 38;
+export const onRoof = (x:number,z:number) => Math.abs(x-towerX)<10.8 && Math.abs(z-towerZ)<9.8;
 export const places: [string, number, number][] = [
   ["Sasrutha Hils", 0, 56],
-  ["Palace", 0, -94],
+  ["Kanti Palace", 0, -94],
   ["Car Garage", -34, -94],
   ["Bonnie’s Puh", -113, 76],
   ["Qasim Avenue", 0, 163],
   ["Car Dealership", -57, 91],
-  ["Fuel Station", fuelStation, 91],
+  ["Fuel Station", fuelStation, fuelZ],
   ["Siraj Gym", gym, 91],
   ["Drag Strip", 145, 94],
   ["The Mountains", 0, mountain],
@@ -54,6 +57,8 @@ export const places: [string, number, number][] = [
   ["Hospital", hospital, 91],
   ["Cinema", cinemaX, districtZ+12],
   ["Police Station", station, districtZ+14],
+  ["Qasim Real Estates", towerX, towerZ+14],
+  ["Ittihad Square Park", parkX, parkZ+45],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -112,6 +117,7 @@ export function suspension(x:number,z:number,a:number,big:boolean) {
   return {y:(fl+fr+rl+rr)/4, pitch:Math.atan2(fl+fr-rl-rr,4*d), roll:Math.atan2(fr+rr-fl-rl,4*w)};
 }
 export type Peer = Look & {
+  rooftop?: boolean;
   resting?: { lot: number; side: number; until: number };
   pitch?: number;
   yaw?: number;
