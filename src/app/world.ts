@@ -1,3 +1,4 @@
+import {patrol} from "./pursuit";
 import { traffic } from "./traffic";
 import { body } from "./physics";
 import * as T from "three";
@@ -10,7 +11,7 @@ import {
   places,
   State,
   mountain,
-  inForest, northEdge, gym, fuelStation, hospital, cinemaX, suspension, onGravel,
+  inForest, forestCenter, districtZ, station, cellX, northEdge, gym, fuelStation, hospital, cinemaX, suspension, onGravel,
   eventTime,
   Peer,
 } from "./shared";
@@ -48,6 +49,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     cab = cockpit(scene, renderer),
     skyBox = sky(scene);
   const pos = {
+      contacts: [0,0,0],
       park: { x: 0, z: 0, a: 0 },
       pitch: 0,
       yaw: 0,
@@ -161,8 +163,21 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i%5])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
+  const pursue=patrol(scene,land.blocked);
+  const struck=new Set<object>();
+  let sentence=0, stage=-1, escapeRetry=0, filling=0;
   const simulate = traffic(
     land.rocks,
+    land.sidewalks,
+    pedestrian=>{
+      const account=ui.state().me;
+      if(!pos.drive || account.wantedUntil || account.fillUntil || account.jail) return;
+      struck.add(pedestrian);
+      if(struck.size===3){
+        ui.send({act:"sidewalk"});
+        struck.clear();
+      }
+    },
     bots,
     land.residents,
     land.showcase,
@@ -333,6 +348,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (e.repeat) return;
     const key = e.key.toLowerCase(),
       s = ui.state();
+    if(s.me.fillUntil || (s.me.jail && !["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright","e"].includes(key))) return;
     if (key === "l" && lockId !== undefined) {
       ui.send({ act: "lock", lot: lockId });
       return;
@@ -423,6 +439,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   canvas.addEventListener("click", click);
   window.addEventListener("resize", resize);
   function valid(x: number, z: number) {
+    const jail=ui.state().me.jail;
+    if(jail && (jail.stage || abs(x-cellX(jail.cell))>2.5 || z<154.55 || z>159.5))return false;
     const r = pos.drive ? (ui.state().me.suv ? 1.22 : 1.06) : 0.36;
     if (
       abs(x) > (z < mountain || z > -145 ? 825 : 290) ||
@@ -486,6 +504,22 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
       wasResting = !!me?.resting;
     }
+    const jail=s.me.jail;
+    if(jail && (sentence!==jail.until || stage!==jail.stage)){
+      if(pos.drive){parked.position.set(pos.x,height(pos.x,pos.z),pos.z);parked.rotation.y=pos.a;}
+      sentence=jail.until;stage=jail.stage;
+      resetMotion();pos.drive=false;pos.ride="";
+      pos.x=cellX(jail.cell);pos.z=stage===2?153.45:stage===1?155.6:158.5;
+      pitch=look=pos.a=0;
+      escapeRetry=0;
+    } else if(!jail && sentence){
+      sentence=0; stage=-1;resetMotion();
+      pos.z=147;pos.a=pitch=look=0;
+    }
+    if(s.me.fillUntil && !filling){resetMotion();filling=s.me.fillUntil;}
+    if(!s.me.fillUntil)filling=0;
+    if(filling && s.now>=filling && document.pointerLockElement)document.exitPointerLock();
+    if(s.me.wantedUntil || !pos.drive)struck.clear();
     const activeBout = s.bout?.ids.includes(s.id);
     land.trainer.visible = !s.bout;
     phantom.visible = pos.z < mountain;
@@ -520,7 +554,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       pos.a = 0;
       speed = 0;
     }
-    const paused = ui.paused() || !!me?.resting || waiting || me?.hp === 0;
+    const paused = !!filling || ui.paused() || !!me?.resting || waiting || me?.hp === 0;
     if (paused) blur();
     if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
@@ -603,7 +637,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       inputZ = dt ? dz / dt : 0;
     actor.vx = inputX + slideX * drag;
     actor.vz = inputZ + slideZ * drag;
-    if (me?.resting || (waiting && pos.drive)) actor.inv = 0;
+    if (me?.resting || (waiting && pos.drive) || filling || jail?.stage) actor.inv = 0;
     const impact = simulate(
       actor,
       parked,
@@ -634,6 +668,17 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         }
       }
     }
+    if(jail){
+      if(stage===2){
+        pos.a=0; pitch=clamp(pitch,-0.25,0.25);
+        pos.z=clamp(pos.z-forward*dt*2.1,148,153.45);
+        if(pos.z<=148 && t>=escapeRetry){escapeRetry=t+1000;ui.send({act:"escape"});}
+      } else if(stage===0 && !valid(pos.x,pos.z)){
+        pos.x=cellX(jail.cell);pos.z=158.5;resetMotion();
+      }
+    }
+    const target=pos.ride ? body(pos.x,pos.z,big?"suv":"car",pos.a) : actor;
+    pos.contacts=pursue(target,!!s.me.wantedUntil && now+t-received<s.me.wantedUntil,dt,t);
     if (!pos.drive) {
       pos.park.x = parked.position.x;
       pos.park.z = parked.position.z;
@@ -671,7 +716,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ground +
         (inside
           ? eye
-          : 1.72 +
+          : (stage===2?3:stage===1?2.67:1.72) +
             pos.jump -
             0.32 * landing * (1 - landing) +
             sin(2 * bob) * 0.059 * stride) +
@@ -696,7 +741,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     skyBox.uniforms.aurora.value = event && inForest(z) ? 1 : 0;
     skyBox.uniforms.drift.value = t * 0.00044;
     land.illuminate(x, z);
-    cinema(abs(x - cinemaX) < 9.8 && z > 71.12 && z < 86.95);
+    cinema(abs(x - cinemaX) < 9.8 && z > districtZ-7.88 && z < districtZ+7.95);
     fog.density = phantom.visible ? 0.009 : 0.0035;
     fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
     sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46);
@@ -839,11 +884,11 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     let hint = "",
       zone =
-        inForest(z)
+        abs(x-station)<13 && abs(z-districtZ)<12 ? "Police Station" : inForest(z)
           ? "Poop Elisha Forest"
-          : z < mountain
+          : z <= mountain
             ? "The Mountains"
-            : z < -132
+            : z < forestCenter ? "Mountain trail" : z < -132
               ? "Highway"
               : z < -60 && z > -91 && x < 120
                 ? "Green Hill"
@@ -878,7 +923,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
     }
     if (near(fuelStation, 85, 12)) {
-      if (s.me.car) prompt("Shuhaib · Fill tank · 20 CC", "fuel");
+      if (s.me.wantedUntil) hint="Lose the police before refueling";
+      else if(pos.ride) hint="Driver only";
+      else if (s.me.car) prompt("Shuhaib · Fill tank · 30 s · 20 CC", "fuel");
       else hint = "Buy a car first";
     }
     if (near(10, 163)) prompt("Eat · 5 CC", "food");
@@ -1035,6 +1082,14 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         ? "Passenger · V to exit"
         : `${Math.round(abs(speed) * 3.6)} km/h · Fuel ${Math.ceil(s.me.fuel / 72)}% · V to exit`;
     if (me?.resting) hint = `Resting · Villa ${me.resting.lot+1}`;
+    if(filling){hint="";interact=()=>{};}
+    if(jail){
+      interact=()=>{};
+      if(stage===2) hint="Hold W / ↑ to crawl outside";
+      else if(stage===1) prompt("Enter vent","vent");
+      else if(near(cellX(jail.cell),155.6,2.85))prompt("Climb onto bed","climb");
+      else hint="Approach the bed beneath the vent";
+    }
     const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor(hour * 60) % 60).padStart(2, "0")}`;
     if (previous !== hint + zone + clock) {
       previous = hint + zone + clock;
@@ -1045,7 +1100,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     fist.visible = ring === 1 || ring === 4;
     fist.position.z = -0.32 - max(0, 1 - (t - flash) / 280) * 0.36;
     barrel.visible = gun.visible =
-      !!me?.armed && !me.resting && !inside && !ring && !held.visible;
+      !!me?.armed && !jail && !me.resting && !inside && !ring && !held.visible;
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
     cab.g.visible = inside;
     if (inside) {

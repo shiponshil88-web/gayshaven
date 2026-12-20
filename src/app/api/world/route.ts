@@ -1,3 +1,4 @@
+import { lawTick, type ContactLog } from "../../law";
 import { db } from "@/db";
 import { sql, eq } from "drizzle-orm";
 import { residents, villas, models } from "@/db/schema";
@@ -10,11 +11,12 @@ import {
   ThrowTarget,
   Bout,
   eventTime,
-  inForest, gym, hospital, fuelStation, insideVilla, Invitation, VillaEvent,
+  inForest, gym, hospital, cellX, insideVilla, Invitation, VillaEvent,
   mountain,
 } from "../../shared";
 
 type Client = {
+  contacts:ContactLog;
   p: Peer;
   live?: boolean;
   invite?: Invitation;
@@ -138,6 +140,7 @@ async function tick(b: Record<string, any>) {
       .filter((v) => v[1] === key)
       .map((v) => v[0]).sort((a,b)=>a-b);
     c = {
+      contacts:[],
       p: {
         ...m.look,
         model: m.model,
@@ -167,7 +170,7 @@ async function tick(b: Record<string, any>) {
     all = Array.from(clients.values());
   let notice = "",
     dirty = false;
-  if (p.drive) {
+  if (p.drive && !m.fillUntil) {
     m.fuel = Math.max(0, m.fuel - (now - c.last) / 1000);
     if (now - c.fuel > 15000) {
       dirty = true;
@@ -256,7 +259,20 @@ async function tick(b: Record<string, any>) {
   }
   const near = (x: number, z: number, r = 6) =>
     Math.hypot(x - p.x, z - p.z) < r;
-  const act = b.act;
+  const wasJailed = m.jail;
+  const update = lawTick(m,p,b.act,now,c.contacts,b.contacts);
+  if(update){notice=update;dirty=true;}
+  if(m.jail){
+    const {stage,cell}=m.jail, x=cellX(cell);
+    if(!wasJailed || Math.abs(p.x-x)>2.6 || p.z>159.55 || p.z<(stage===2?147.9:154.5)){
+      p.x=x;p.z=stage===2?153.4:stage===1?155.6:158.5;
+    }
+    delete p.resting; delete c.invite;
+    p.drive=false;p.ride="";p.speed=0;
+    racers=racers.filter(id=>id!==p.id);
+    for(const rider of players) if(rider.ride===p.id) rider.ride="";
+  } else if(wasJailed){p.x=cellX(wasJailed.cell);p.z=147;}
+  const act = (m.jail || m.fillUntil) && b.act!=="chat" ? undefined : b.act;
   const { cycle, camping } = eventTime(now);
   let admitted = false;
   if (m.event && m.event.cycle < cycle - 1) {
@@ -367,7 +383,7 @@ async function tick(b: Record<string, any>) {
       c.nextThrow = now + 1900;
     }
   } else c.projectile = undefined;
-  if (m.event?.hospital) {
+  if (m.event?.hospital && !m.jail) {
     if (near(hospital, 79, 9)) {
       m.event.hospital = false;
       dirty = true;
@@ -377,7 +393,7 @@ async function tick(b: Record<string, any>) {
       p.ride = "";
       p.x = hospital;
       p.z = 79;
-      notice = "Five hits · Hospitalized with Jayden and Junaid · No weapons";
+      notice = "Five hits · Hospitalized with Jayden, Junaid and Haider · No weapons";
     }
   }
   function canHost(host: Client, lot: number) {
@@ -392,7 +408,7 @@ async function tick(b: Record<string, any>) {
   }
   if (act === "invite" && canHost(c,b.lot) && homes.get(b.lot)===key) {
     const guest = all.find(v=>v.p.id===b.target && v.live && v.p.name && v!==c);
-    if (!guest || guest.invite || guest.p.resting || !guest.p.hp) notice = "Player unavailable";
+    if (!guest || guest.m.jail || guest.invite || guest.p.resting || !guest.p.hp) notice = "Player unavailable";
     else if (now-(c.lastInvite || 0)<1000) notice = "Please wait before inviting again";
     else {
       guest.invite = {id:crypto.randomUUID(), host:p.id, name:p.name, lot:b.lot, expires:now+30000};
@@ -494,8 +510,6 @@ async function tick(b: Record<string, any>) {
     const cost =
       act === "car" && near(-57, 80, 22) && !m.car
         ? 200
-        : act === "fuel" && near(fuelStation, 85, 13) && m.car
-          ? 20
           : act === "food" && near(10, 163)
             ? 5
             : act === "house" &&
@@ -549,12 +563,11 @@ async function tick(b: Record<string, any>) {
             dirty = true;
           } else dirty = false;
           if (cost === 200) m.car = true;
-          if (cost === 20 || cost === 200) m.fuel = 7200;
+          if (cost === 200) m.fuel = 7200;
           if (cost === 5) p.hp = 100;
           notice = {
             400: "Villa purchased",
             200: "Car purchased · V to drive",
-            20: "Tank filled",
             5: "Health restored",
           }[cost];
         } else notice = "Already owned";
@@ -636,6 +649,7 @@ async function tick(b: Record<string, any>) {
   }
   return Response.json({
     me: m,
+    busted: Math.max(0,...Array.from(c.contacts,h=>h?now-h.since:0)),
     projectile: c.projectile,
     wonAt,
     locked: [...locked],

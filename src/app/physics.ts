@@ -17,7 +17,7 @@ export function body(x: number, z: number, kind: Shape, a = 0) {
 }
 export type Body = ReturnType<typeof body>;
 const clamp = (x: number, r: number) => Math.min(r, Math.max(-r, x));
-function contact(a: Body, b: Body) {
+export function contact(a: Body, b: Body) {
   const x = b.x - a.x,
     z = b.z - a.z;
   if (!a.vehicle) {

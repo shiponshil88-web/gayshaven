@@ -1,3 +1,4 @@
+import {lawTick,type ContactLog} from "./law";
 import {
   base,
   type Message,
@@ -18,6 +19,7 @@ export function localWorld() {
     car: true,
     homes: [],
   };
+  const contacts:ContactLog=[];
   const peers = new Map<string, { p: Peer; time: number }>();
   const channel =
     typeof BroadcastChannel === "function"
@@ -41,7 +43,7 @@ export function localWorld() {
       channel?.close();
     },
     tick(
-      pos: { x: number; z: number; a: number; drive: boolean; ride: string },
+      pos: { x: number; z: number; a: number; drive: boolean; ride: string; contacts?:number[] },
       next?: Record<string, unknown>,
     ): State {
       const now = Date.now();
@@ -50,17 +52,16 @@ export function localWorld() {
         winner = "";
         race = 0;
       }
-      if (pos.drive) me.fuel = Math.max(0, me.fuel - (now - last) / 1000);
+      if (pos.drive && !me.fillUntil) me.fuel = Math.max(0, me.fuel - (now - last) / 1000);
       last = now;
+      notice=lawTick(me,pos,next?.act,now,contacts,pos.contacts);
       if (next) {
         if (next.look) me.look = next.look as typeof base;
-        const act = next.act,
+        const act = (me.jail || me.fillUntil) ? undefined : next.act,
           lot = Number(next.lot);
         const cost =
           act === "car" && !me.car
             ? 200
-            : act === "fuel"
-              ? 20
               : act === "food"
                 ? 5
                 : act === "house"
@@ -75,10 +76,6 @@ export function localWorld() {
             me.suv = !!next.suv;
             me.variant = Number(next.variant);
             notice = (me.suv ? "SUV" : "Car") + " selected · V to drive";
-          }
-          if (act === "fuel") {
-            me.fuel = 7200;
-            notice = "Tank filled";
           }
           if (act === "pick") {
             pick = true;
@@ -119,6 +116,8 @@ export function localWorld() {
             notice = "Session car loaded";
           }
         }
+      }
+      if(next || notice){
         localStorage.setItem(key, JSON.stringify({ ...me, model: undefined }));
       }
       for (const [k, v] of peers) if (now - v.time > 4000) peers.delete(k);
@@ -137,7 +136,8 @@ export function localWorld() {
         players.push(p);
       }
       return {
-        me,
+        me:structuredClone(me),
+        busted: Math.max(0,...Array.from(contacts,h=>h?now-h.since:0)),
         players,
         online: players.length,
         now,

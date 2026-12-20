@@ -407,6 +407,10 @@ export default function Page() {
     bout = state?.bout,
     seconds =
       bout && state ? Math.max(0, Math.ceil((bout.end - state.now) / 1000)) : 0;
+  const deadline=state?.me.jail?.until || state?.me.wantedUntil || state?.me.fillUntil;
+  const remaining=deadline && state ? Math.max(0,Math.ceil((deadline-state.now)/1000)):0;
+  const countdown=[Math.floor(remaining/60),remaining%60].map(n=>String(n).padStart(2,"0")).join(":");
+  const checkout=!!state?.me.fillUntil && remaining===0;
   const ownedLot = state?.me.homes[0];
   const hosting = self && !self.resting ? state?.me.homes.find(i=>insideVilla(self,i)) : undefined;
   const invite = state?.invite;
@@ -587,7 +591,15 @@ export default function Page() {
         </>
       )}
       {playing && !menu && state && (
-        <div className="hud">
+        <div className={state.me.wantedUntil?"hud wanted":"hud"}>
+          {deadline && <div className="lawStatus">
+            {checkout ? <>
+              <span>Tank full · 20 CC</span>
+              <button disabled={state.me.coins<20} title={state.me.coins<20?"Not enough Cum-Coins":"Pay 20 CC"} onClick={()=>send({act:"pay"})}>Pay</button>
+              <button onClick={()=>send({act:"steal"})}>Steal</button>
+            </> : <span>{state.me.jail?`Cell ${state.me.jail.cell+1} · Sentence`:state.me.wantedUntil?"Police pursuit":"Filling tank"} · {countdown}</span>}
+            {!!state.me.wantedUntil && !!state.busted && <span>Busted <progress max={5000} value={state.busted}/></span>}
+          </div>}
           <div className="top">
             <span>
               <MapPin />
@@ -628,7 +640,7 @@ export default function Page() {
             </div>)}
           </aside>}
           {!self?.resting && <div className="dot" />}
-          {!document.pointerLockElement && (
+          {!checkout && !document.pointerLockElement && (
             <button className="capture" onClick={() => game.current?.lock()}>
               Click to look around · Esc for menu
             </button>
@@ -950,6 +962,12 @@ function Gps({
       wz = Math.abs(x - bypass) < 7 ? -94 : -142;
     }
   }
+  if(goal && goal[2]>170 && goal[1]<-120 && z>=-100){
+    if(z<175){
+      wx=x < -242 ? -357 : -127;
+      wz=Math.abs(x-wx)<6?184:96;
+    }else if(Math.abs(x-goal[1])>6)wz=184;
+  }
   const scale = Math.min(
     1,
     (r * 0.82) / Math.max(1, Math.hypot(wx - x, wz - z)),
@@ -972,11 +990,12 @@ function Gps({
           fill="#665444"
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
-          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-790 96H680 M145 110V-185`} />
+          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M145 110V-185`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}
         </g>
+        <path d={`M0 ${forestCenter}V${northEdge}`} stroke="#b19d7b" strokeWidth="7" />
         {places.map(([n, u, v]) => (
           <circle key={n} cx={u} cy={v} r={r * 0.025} fill="white" />
         ))}

@@ -8,7 +8,7 @@ import {
   Look,
   base,
   mountain,
-  forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation,
+  station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation,
 } from "./shared";
 export type Parent = T.Object3D;
 const cube = new T.BoxGeometry(),
@@ -313,7 +313,7 @@ export function city(scene: T.Scene) {
   green.map!.repeat.set(110, 64);
   dirt.map!.repeat.set(100, 82);
   for (let top = 365; top > northEdge; top -= 500) {
-    const rugged = top <= -10135;
+    const rugged = top < mountain+500;
     const terrain = new T.PlaneGeometry(
       1800,
       500,
@@ -355,6 +355,7 @@ export function city(scene: T.Scene) {
     b("#444650", x + s * 0.78, 6, z, 1.7, 0.12, 0.15);
     b(light, x + s * 1.58, 5.9, z, 0.72, 0.13, 0.36);
   }
+  const sidewalks:number[][]=[];
   function road(
     x: number,
     z: number,
@@ -399,12 +400,14 @@ export function city(scene: T.Scene) {
             : z === 163
               ? [-95, -48, 0, 48, 95]
               : z === 96
-                ? [-96, -48, 0, 48, 96, 145]
+                ? [-357,-127,-96, -48, 0, 48, 96, 145]
                 : [-96, 0, 96];
         let start = -len / 2;
         for (const v of [...roads, len / 2 + (vertical ? z : x) + 5]) {
           const end = v - (vertical ? z : x) - 5;
-          if (end > start)
+          if (end > start) {
+            const mid=(start+end)/2, half=(end-start)/2;
+            sidewalks.push(vertical ? [x+s*5.93,z+mid,0.925,half] : [x+mid,z+s*5.93,half,0.925]);
             stripe(
               "#a3a2a0",
               s * 5.93,
@@ -413,6 +416,7 @@ export function city(scene: T.Scene) {
               1.85,
               end - start,
             );
+          }
           start = Math.max(end + 10, start);
         }
       }
@@ -420,13 +424,14 @@ export function city(scene: T.Scene) {
     for (let i = -len / 2 + 2; i < len / 2; i += 6)
       stripe("#ffc439", 0, 0.073, i, 0.16, 3);
   }
-  for (let top = -142; top > mountain; top -= 300) {
-    const len = Math.min(300, top - mountain);
+  for (let top = -142; top > forestCenter; top -= 300) {
+    const len = Math.min(300, top - forestCenter);
     road(0, top - len / 2, len, true, false);
   }
-  const trail = new T.PlaneGeometry(10, 2000, 12, 2000);
+  const length = forestCenter - northEdge;
+  const trail = new T.PlaneGeometry(10, length, 12, length);
   trail.rotateX(-Math.PI / 2);
-  trail.translate(0, 0, mountain - 1000);
+  trail.translate(0, 0, forestCenter - length/2);
   const gravel = grain("#b19d7b");
   gravel.map!.repeat.set(3, 210);
   gravel.vertexColors = true;
@@ -435,7 +440,7 @@ export function city(scene: T.Scene) {
     const a = trail.attributes.position,
       z = a.getZ(i),
       x = a.getX(i),
-      f = Math.min(1, (mountain - z) / 48);
+      f = Math.min(1, (forestCenter - z) / 48);
     a.setY(i, height(x, z) + 0.065);
     const tone = new T.Color("#303039").lerp(new T.Color("#b19d7b"), f);
     shades.push(tone.r / 0.44, tone.g / 0.34, tone.b / 0.2);
@@ -456,26 +461,34 @@ export function city(scene: T.Scene) {
   }
   for (const x of [-96, 96]) road(x, 23, 166, true);
   road(-55, 96, 1470);
+  for (const x of [-357,-127]) road(x,140,88,true,false);
+  road(-242,184,240,false,false);
+  street("Police Station · Cinema ↓", -136,104,7);
+  street("Cinema · Police ↓", -348,104,6);
+  street("← Police Station", -219,177);
+  street("Cinema →", -294,177);
+  street("← Fuel · Siraj Gym", -169,89,6);
+  street("Hospital · Dealership →", -245,89,7);
   b(dirt,30,0.02,forestCenter,50,0.06,6);
-  street("← Hospital · Fuel · Dealership", -12, 89, 8);
-  street("Gym · Cinema →", 12, 89, 7);
+  street("← Dealership · Hospital · Gym", -12, 89, 8);
+  street("Drag Strip →", 12, 89, 7);
   street("Poop Elisha Forest · 5,000 m", 8, 56, 8);
   street("Poop Elisha Forest · 1,000 m", 9, forestCenter+1000, 8);
   road(0, 163, 212);
   for (const x of [-95, -48, 48, 95]) road(x, 160, 110, true);
   for (const z of [-50, -28, -4, 20, 44, 69, 87, 105, 155, 171])
     for (let i = -4; i <= 4; i++) b("#f6f4ee", i, 0.124, z, 0.58, 0.026, 3.2);
-  for (const x of [hospital, fuelStation, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym, cinemaX])
+  for (const x of [hospital, fuelStation, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym])
     for (let i = -4; i <= 4; i++)
       b("#f6f4ee", x, 0.124, 96 + i, 3.1, 0.026, 0.58);
-  for (let z = -10318; z < 205; z += 32)
+  for (let z = forestCenter + 2; z < 205; z += 32)
     if (z < -156 || z > -60)
       for (const s of [-1, 1]) {
         lamp(s * 6, z);
         if (
           z < -145 &&
           z % 128 !== -94 &&
-          Math.abs(z + 10505) > 26 &&
+          z > forest &&
           Math.abs(z - forestCenter) > 24
         ) {
           b("#a8a9b3", s * 5.55, 0.77, z, 0.17, 0.28, 32);
@@ -642,6 +655,9 @@ export function city(scene: T.Scene) {
   }
   house(hospital, 79, 19, 6, 16, "Hospital", "#eceff5");
   desk(hospital-5, 77, "Jayden", 2);
+  const nurse = resident(1);
+  nurse.position.set(hospital-3,0,82);
+  sign(nurse,"Nurse Haider",0,2.1,0,3);
   const doctor = resident(4);
   doctor.position.set(hospital+4, 0, 78);
   sign(doctor, "Junaid", 0, 2.1, 0, 2);
@@ -662,19 +678,50 @@ export function city(scene: T.Scene) {
       k === 1 ? 0.55 : 2,
       0.15,
     );
-  house(cinemaX, 79, 20, 7, 16, "Cinema", "#453948");
-  for (const z of [76, 79, 82])
+  house(station,districtZ,26,6,22,"Police Station","#eceff5");
+  desk(station-7,171,"Officer Abyan",2);
+  desk(station+7,171,"Officer Abu Bakar",2);
+  const officer = resident(2);
+  officer.position.set(station+3,0,166);
+  sign(officer,"Officer Noor",0,2.1,0,3);
+  const steel = "#45434a";
+  for (let i=0;i<4;i++) {
+    const x = cellX(i);
+    wall(x-3,157,0.16,6,steel,4);
+    if (i===3) wall(x+3,157,0.16,6,steel,4);
+    block(x,160,6,0.15);
+    for (let j=-11;j<=11;j++) b(steel,x+j/4,2,160,0.065,4,0.08);
+    for (const y of [0.12,2.7,3.95]) b(steel,x,y,160,6,0.12,0.12);
+    for (const side of [-1,1]) b(steel,x+side*0.75,1.35,160,0.14,2.7,0.15);
+    b("#bc9754",x+0.56,1.1,160,0.3,0.3,0.17);
+    label(`Cell ${i+1}`,x,3.1,160.1,1.7);
+    b(steel,x,0.37,155.6,1.6,0.74,2.5);
+    b("#eee3ce",x,0.84,155.6,1.6,0.22,2.5);
+    b("#fffafa",x,1,154.8,1.2,0.16,0.5);
+    block(x,155.6,1.6,2.5);
+    b(steel,x,2.7,154.16,1.6,1.2,0.08);
+    for(let j=-3;j<=3;j++) b("#a9bac1",x,2.7+j*0.14,154.23,1.45,0.05,0.08);
+    // Short roof duct exits beyond the rear wall.
+    for(const side of [-1,1]) {
+      b(steel,x+side*0.75,3,151.5,0.12,1.4,7);
+      b("#73717a",x,3+side*0.7,151.5,1.6,0.12,7);
+    }
+    for(let j=149;j<=153;j+=2) b("!#fff3d5",x,3.61,j,0.7,0.04,0.08);
+  }
+  house(cinemaX, districtZ, 20, 7, 16, "Cinema", "#453948");
+  for (const z of [districtZ-3, districtZ, districtZ+3])
     for (const x of [cinemaX-6, cinemaX-4, cinemaX+4, cinemaX+6]) {
       b("#a12b38", x, 0.42, z, 1.55, 0.84, 1.52);
       b("#782233", x, 1, z + 0.73, 1.55, 1.6, 0.22);
       block(x, z, 1.55, 1.6);
     }
   const screen = new T.MeshBasicMaterial({ color: 0xffffff });
-  box(scene, screen, cinemaX, 3.51, 71.3, 10.8, 6.07, 0.1);
+  box(scene, screen, cinemaX, 3.51, districtZ-7.7, 10.8, 6.07, 0.1);
   // A single indoor fixture follows the active interior, avoiding five global lights per fragment.
   const bulb = new T.PointLight(0xffffff, 0, 19);
   scene.add(bulb);
   const fixtures = [
+    [station, districtZ, 0xe1faff],
     [hospital, 80, 0xe1faff],
     [gym, 73, 0xffefe1],
     [gym, 84, 0xa6cfff],
@@ -819,6 +866,7 @@ export function city(scene: T.Scene) {
       );
   }
   function tree(x: number, z: number) {
+    if (x < -118 && x > -366 && z > 58 && z < 195) return;
     block(x, z, 0.36, 0.36);
     const h = 4 + rand() * 6;
     b("#533827", x, h * 0.28, z, 0.4, h * 0.56, 0.4);
@@ -855,9 +903,9 @@ export function city(scene: T.Scene) {
   }
   for (let j = 0; j < 5; j++)
     for (const x of [-65, -36, 36, 65]) tree(x, 24 * j - 48);
-  for (let j = 0; j < 3600; j++) {
+  for (let j = 0; j < 1920; j++) {
     const x = (rand() - 0.5) * 590,
-      z = -965 - rand() * 9300;
+      z = -965 - rand() * (-mountain-965);
     if (Math.abs(x) > 12 && Math.abs(z-forestCenter)>20) tree(x, z);
   }
   for (let j = 0; j < 3600; j++) {
@@ -904,12 +952,15 @@ export function city(scene: T.Scene) {
     );
   }
   // Background peaks remain outside the playable highway corridor.
-  for (let i=0;i<416;i++) {
+  for (let i=0;i<Math.ceil((-mountain-150)/49)*2;i++) {
     const z = -150-Math.floor(i/2)*49, h=55+rand()*88;
     b(stone,i%2 ? -452 : 452,h*0.36,z,250+rand()*60,h,245,cone);
   }
   for (let i=-10;i<=10;i++) b(stone,i*85,38,northEdge-125,230,95+rand()*65,200,cone);
-  street("The Mountains", 8, -10505);
+  street("The Mountains", 8, mountain);
+  street("Mountains ↑ 6,000 m", -9, 56, 7);
+  street("Mountain trail ↑ 1,000 m", -9, forestCenter, 7);
+  street("Forest ↓ 1,000 m", -9, mountain, 7);
   street("Poop Elisha Forest", 9, forestCenter+5, 7);
   for (let j = 0; j < 4; j++) {
     b("#e87d2e", 26 + j * 7, 1, forestCenter-7, 5, 4, 5, cone);
@@ -959,6 +1010,7 @@ export function city(scene: T.Scene) {
   }
   return {
     rocks,
+    sidewalks,
     illuminate,
     blocked,
     doors,

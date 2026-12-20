@@ -1,9 +1,11 @@
 import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
-import { height, mountain, forest, type Peer } from "./shared";
+import { height, forestCenter, mountain, forest, type Peer } from "./shared";
 
 export function traffic(
   rocks: number[][],
+  sidewalks:number[][],
+  onStrike:(pedestrian:Body)=>void,
   bots: Group[],
   residents: Group[],
   showcase: Group,
@@ -29,7 +31,7 @@ export function traffic(
         : g === elisha
           ? forest - 136
           : g.position.z;
-    const low = i < highwayCars ? mountain + 20 : car ? -85 : -57,
+    const low = i < highwayCars ? forestCenter + 20 : car ? -85 : -57,
       high = i < highwayCars ? -150 : car ? 205 : 173;
     const cruise = car ? k * (i < highwayCars ? 21 + i%5 : 9) : moving ? 1.3 : 0;
     const z = i < highwayCars ? high - (i+0.5)*(high-low)/highwayCars : moving ? low + ((i * 53 + 72) % (high - low)) : home;
@@ -46,6 +48,7 @@ export function traffic(
       lift: moving ? 0.11 : g.position.y,
     };
   });
+  const pedestrians = new Set(agents.slice(highwayCars+3,bots.length).map(a=>a.b));
   const display = body(
     showcase.position.x,
     showcase.position.z,
@@ -178,6 +181,13 @@ export function traffic(
             const a = all[i],
               b = all[j];
             const hit = resolve(a, b);
+            if(hit>0 && player.vehicle && (a===player || b===player)){
+              const ped=a===player?b:a;
+              if(pedestrians.has(ped) && sidewalks.some(([x,z,w,d])=>
+                Math.abs(ped.x-x)<=w+ped.w && Math.abs(ped.z-z)<=d+ped.w &&
+                Math.abs(player.x-x)<w+player.w*Math.abs(Math.cos(player.a))+player.d*Math.abs(Math.sin(player.a)) &&
+                Math.abs(player.z-z)<d+player.d*Math.abs(Math.cos(player.a))+player.w*Math.abs(Math.sin(player.a)))) onStrike(ped);
+            }
             if ((a === player || b === player) && (a.vehicle || b.vehicle))
               impact = Math.max(impact, hit);
           }

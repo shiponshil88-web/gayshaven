@@ -799,3 +799,23 @@ summary,
 .villaHud button {padding:0 14px;height:36px;flex-shrink:0}
 .villaHud button:first-child {color:var(--lime)}
 .villaHud button:hover {background:#ffffff26}
+.hud.wanted {
+  box-shadow: inset 0 0 7px 3px #ed2626, inset 0 0 54px #ed2626aa;
+}
+.lawStatus {
+  position:absolute;
+  top: 10%;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.lawStatus span {display:flex;align-items:center}
+.lawStatus button {padding:0 18px}
+.lawStatus button:disabled {opacity:.52;cursor:not-allowed}
+.lawStatus progress {width:96px;accent-color:#ed2626}
+@media(max-width:600px){.lawStatus{top:15%;flex-wrap:wrap;width:100%}}

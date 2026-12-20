@@ -34,8 +34,11 @@ export const base = { name: "", body: 0, skin: 2, hair: 0, shirt: 0 };
 export type Look = typeof base;
 export const forestCenter = 56 - 5000, forest = forestCenter + 128;
 export const inForest = (z: number) => z <= forest && z >= forest - 380;
-export const mountain = -10340, northEdge = mountain - 2000;
-export const gym = 300, fuelStation = -410, hospital = -760, cinemaX = 650;
+export const mountain = 56 - 6000, northEdge = mountain - 2000;
+export const gym = -257, fuelStation = -410, hospital = -157, cinemaX = -207;
+export const station = -307, districtZ = 165;
+export const cellX = (index: number) => station - 9 + index * 6;
+export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
 export const places: [string, number, number][] = [
   ["Sasrutha Hils", 0, 56],
   ["Palace", 0, -94],
@@ -46,10 +49,11 @@ export const places: [string, number, number][] = [
   ["Fuel Station", fuelStation, 91],
   ["Siraj Gym", gym, 91],
   ["Drag Strip", 145, 94],
-  ["The Mountains", 0, -10505],
+  ["The Mountains", 0, mountain],
   ["Poop Elisha Forest", 0, forestCenter],
   ["Hospital", hospital, 91],
-  ["Cinema", cinemaX, 91],
+  ["Cinema", cinemaX, districtZ+12],
+  ["Police Station", station, districtZ+14],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -62,7 +66,7 @@ export function insideVilla(p: Peer, lot: number) {
 export type Invitation = { id: string; host: string; name: string; lot: number; expires: number };
 export type VillaEvent = { id: string; lot: number; text: string; until: number };
 export function onGravel(x: number,z: number) {
-  return (z < mountain && Math.abs(x) <= 5) || (x >= 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
+  return (z <= forestCenter && Math.abs(x) <= 5) || (x >= 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
 }
 export const fleet = [
   "Street sedan",
@@ -131,6 +135,9 @@ export type Peer = Look & {
   shot: number;
 };
 export type Account = {
+  fillUntil?: number;
+  wantedUntil?: number;
+  jail?: {cell:number;until:number;stage:0|1|2;entered?:number};
   variant?: number;
   event?: { cycle: number; hits: number; camped: boolean; hospital?: boolean };
   suv?: boolean;
@@ -143,6 +150,7 @@ export type Account = {
   homes: number[];
 };
 export type State = {
+  busted?:number;
   invite?: Invitation;
   events?: VillaEvent[];
   me: Account;
