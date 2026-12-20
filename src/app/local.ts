@@ -1,4 +1,10 @@
-import { base, type State, type Peer, type Account } from "./shared";
+import {
+  base,
+  type Message,
+  type State,
+  type Peer,
+  type Account,
+} from "./shared";
 
 // Enabled only by the static preview entry point, never on a failed server request.
 export function localWorld() {
@@ -8,8 +14,8 @@ export function localWorld() {
     look: base,
     coins: 250,
     xp: 0,
-    fuel: 0,
-    car: false,
+    fuel: 7200,
+    car: true,
     homes: [],
   };
   const peers = new Map<string, { p: Peer; time: number }>();
@@ -17,9 +23,10 @@ export function localWorld() {
     typeof BroadcastChannel === "function"
       ? new BroadcastChannel("gh-preview")
       : null;
-  const chat: string[] = [];
+  const chat: Message[] = [];
   let race = 0,
     winner = "",
+    wonAt = 0,
     last = Date.now(),
     pick = false;
   if (channel)
@@ -39,6 +46,10 @@ export function localWorld() {
     ): State {
       const now = Date.now();
       let notice = "";
+      if (winner && now - wonAt >= 5000) {
+        winner = "";
+        race = 0;
+      }
       if (pos.drive) me.fuel = Math.max(0, me.fuel - (now - last) / 1000);
       last = now;
       if (next) {
@@ -62,6 +73,7 @@ export function localWorld() {
             if (!me.car) me.fuel = 7200;
             me.car = true;
             me.suv = !!next.suv;
+            me.variant = Number(next.variant);
             notice = (me.suv ? "SUV" : "Car") + " selected · V to drive";
           }
           if (act === "fuel") {
@@ -73,8 +85,8 @@ export function localWorld() {
             notice = "Pickaxe equipped";
           }
           if (act === "mine" && pick) {
-            me.coins += 50;
-            notice = "+50 coins";
+            me.coins += 10;
+            notice = "+10 coins";
           }
           if (act === "train") {
             me.xp++;
@@ -89,9 +101,15 @@ export function localWorld() {
             race = now + 4000;
             winner = "";
           }
-          if (act === "finish") winner = me.look.name;
+          if (act === "finish") {
+            winner = me.look.name;
+            wonAt = now;
+          }
           if (act === "chat") {
-            const msg = me.look.name + ": " + next.text;
+            const msg = {
+              id: crypto.randomUUID(),
+              text: me.look.name + ": " + next.text,
+            };
             chat.push(msg);
             channel?.postMessage({ msg });
           }

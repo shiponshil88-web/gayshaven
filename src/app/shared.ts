@@ -33,7 +33,7 @@ export const colors = [
 export const base = { name: "", body: 0, skin: 2, hair: 0, shirt: 0 };
 export type Look = typeof base;
 export const places: [string, number, number][] = [
-  ["Susrutha Hills", 0, 56],
+  ["Sasrutha Hils", 0, 56],
   ["Palace", 0, -94],
   ["Car Garage", -34, -94],
   ["Bonnie’s Puh", -113, 76],
@@ -42,25 +42,68 @@ export const places: [string, number, number][] = [
   ["Fuel Station", 47, 91],
   ["Siraj Gym", 96, 91],
   ["Drag Strip", 145, 94],
-  ["The Mountains", 0, -505],
-  ["Poop Elisha Forest", 0, -818],
+  ["The Mountains", 0, -10505],
+  ["Poop Elisha Forest", 0, -10818],
+  ["Hospital", -134, 91],
+  ["Cinema", 121, 91],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
   Math.floor(i / 6) * 24 - 48,
 ]);
+export const mountain = -10340,
+  forest = -10690;
+export const fleet = [
+  "Street sedan",
+  "Sprint GT",
+  "Velocity RS",
+  "Apex Sport",
+  "Summit SUV",
+  "Trail SUV",
+];
+export function eventTime(now: number) {
+  const cycle = Math.floor(now / 3600000),
+    hour = (now / 150000) % 24;
+  return {
+    cycle,
+    hour,
+    camping: new Date(now).getUTCDay() === 6 && hour >= 18,
+  };
+}
+export type ThrowTarget = { x: number; z: number; at: number };
+export type Message = { id: string; text: string };
+export type Bout = {
+  ids: string[];
+  hp: number[];
+  end: number;
+  result?: string;
+};
 export function height(x: number, z: number) {
+  const edge = Math.max(0, Math.min(1, (Math.abs(x - 145) - 10) / 5));
+  const hill =
+    Math.min(9, Math.max(0, (-z - 60) * 0.3)) *
+    Math.max(edge, Math.min(1, Math.max(0, (-z - 185) / 10)));
+  if (z >= mountain) return hill;
+  const fade = Math.min(1, (mountain - z) / 60),
+    rugged = Math.max(0, Math.min(1, (z - forest) / 55));
   return (
-    Math.min(9, Math.max(0, (-z - 60) * 0.3)) +
-    (z < -340
-      ? Math.min(1, Math.max(0, (Math.abs(x) - 7) / 48)) *
-        Math.min(1, (-340 - z) / 75) *
-        (z > -690 ? 10 : 2) *
-        (1 + Math.sin(x * 0.052) * Math.sin(z * 0.06))
-      : 0)
+    hill +
+    fade *
+      (0.09 * Math.sin(z * 1.1) +
+        0.05 * Math.sin(x * 1.7 + z * 0.64) +
+        Math.min(1, Math.max(0, (Math.abs(x) - 6) / 50)) *
+          (2 + 35 * rugged) *
+          (1 + Math.sin(x * 0.052) * Math.sin(z * 0.06)))
   );
 }
 export type Peer = Look & {
+  pitch?: number;
+  yaw?: number;
+  variant?: number;
+  park?: { x: number; z: number; a: number };
+  camp?: { x: number; z: number };
+  armed?: boolean;
+  punchAt?: number;
   jump?: number;
   speed?: number;
   x: number;
@@ -76,6 +119,8 @@ export type Peer = Look & {
   shot: number;
 };
 export type Account = {
+  variant?: number;
+  event?: { cycle: number; hits: number; camped: boolean; hospital?: boolean };
   suv?: boolean;
   model?: string;
   look: Look;
@@ -89,7 +134,13 @@ export type State = {
   me: Account;
   players: Peer[];
   online: number;
-  chat: string[];
+  chat: Message[];
+  projectile?: ThrowTarget;
+  wonAt?: number;
+  locked?: number[];
+  admin?: boolean;
+  bout?: Bout;
+  admitted?: boolean;
   now: number;
   race: number;
   racers: string[];
@@ -105,5 +156,5 @@ export const book = [
   `Cum-Coins are the game currency.`,
   `A Gym is provided for MMA. The more you train, the better you get in the ring.`,
   `Please don't abuse loopholes in the code, it ruins my hard work.`,
-  `Every Saturday, the players will be split into teams. They will be provided with weapons to cause mass destruction. Winning team receives 1,000 Cum-Coins.`,
+  `Saturday (UTC), 18:00–24:00 in game: camp in Poop Elisha Forest under the aurora. Dodge Elisha! Five hits send you to hospital. Surviving campers get heavy weapons for the next game day. First team to 10 wins 1,000 Cum-Coins.`,
 ];

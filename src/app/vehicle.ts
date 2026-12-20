@@ -149,7 +149,12 @@ export function cockpit(scene: T.Scene, renderer: T.WebGLRenderer) {
   };
 }
 export function sky(scene: T.Scene) {
-  const uniforms = { day: { value: 1 }, time: { value: 0 } };
+  const uniforms = {
+    day: { value: 1 },
+    aurora: { value: 0 },
+    drift: { value: 0 },
+    time: { value: 0 },
+  };
   const dome = new T.Mesh(
     new T.SphereGeometry(590, 48, 24),
     new T.ShaderMaterial({
@@ -157,15 +162,39 @@ export function sky(scene: T.Scene) {
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 v; uniform float day,time;
+      fragmentShader: `varying vec3 v; uniform float day,time,aurora,drift;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.54);}
  float noise(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
- void main(){vec3 d=normalize(v);float y=max(d.y,0.);vec2 p=d.xz/(1.+y)*6.;float a=noise(p)*.55+noise(p*3.)*.27+noise(p*8.)*.12+noise(p*22.)*.06;float band=exp(-abs(dot(d,normalize(vec3(.7,.26,-.25))))*8.);vec3 n=vec3(.003,.005,.028)+vec3(.16,.13,.31)*band*a*a*3.;vec2 star=p*154.;n+=step(.994-band*.019,hash(floor(star)))*smoothstep(.48,0.,length(fract(star)-.5));vec3 s=mix(vec3(.99,.53,.29),vec3(.095,.37,.82),sqrt(y));s=mix(s,vec3(.95,.86,.83),smoothstep(.57,.82,a)*.8);s+=vec3(1.,.74,.38)*pow(max(0.,dot(d,normalize(vec3(cos(time),sin(time),-.46)))),350.);gl_FragColor=vec4(mix(n,s,day),1.);
+ void main(){vec3 d=normalize(v);float y=max(d.y,0.);vec2 p=d.xz/(1.+y)*6.;float a=noise(p)*.55+noise(p*3.)*.27+noise(p*8.)*.12+noise(p*22.)*.06;float band=exp(-abs(dot(d,normalize(vec3(.7,.26,-.25))))*8.);vec3 n=vec3(.003,.005,.028)+vec3(.16,.13,.31)*band*a*a*3.;if(aurora>0. && y>.04){
+ float wave=.37+.13*sin(d.x*5.+drift)+.08*sin(d.z*9.-drift*.6);
+ float curtain=exp(-abs(y-wave)*10.)*(.33+.67*noise(vec2(p.x*15.+drift,p.y*6.)));
+ n+=mix(vec3(.02,.85,.45),vec3(.48,.12,.94),smoothstep(wave,wave+.24,y))*curtain*aurora;
+ }vec3 s=mix(vec3(.99,.53,.29),vec3(.095,.37,.82),sqrt(y));s=mix(s,vec3(.95,.86,.83),smoothstep(.57,.82,a)*.8);s+=vec3(1.,.74,.38)*pow(max(0.,dot(d,normalize(vec3(cos(time),sin(time),-.46)))),350.);gl_FragColor=vec4(mix(n,s,day),1.);
  #include <colorspace_fragment>
  }`,
     }),
   );
   dome.renderOrder = -1;
   scene.add(dome);
-  return { dome, uniforms };
+  const points = [];
+  for (let i = 0; i < 980; i++) {
+    const y = 0.045 + Math.random() * 0.955,
+      a = Math.random() * Math.PI * 2,
+      r = Math.sqrt(1 - y * y);
+    points.push(r * Math.sin(a) * 555, y * 555, r * Math.cos(a) * 555);
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));
+  const stars = new T.Points(
+    geometry,
+    new T.PointsMaterial({
+      fog: false,
+      transparent: true,
+      sizeAttenuation: false,
+      size: 1.35,
+      depthWrite: false,
+    }),
+  );
+  dome.add(stars);
+  return { dome, uniforms, stars };
 }

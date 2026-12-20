@@ -32,6 +32,10 @@ import {
   colors,
   outfits,
   places,
+  fleet,
+  eventTime,
+  mountain,
+  forest,
   State,
 } from "./shared";
 import { localWorld } from "./local";
@@ -117,22 +121,24 @@ const controls = [
   ["WASD / ↑↓←→", "Move / drive"],
   ["Space", "Jump / handbrake while driving"],
   ["Mouse", "Look around"],
-  ["Shift", "Sprint"],
+  ["Shift", "Sprint / accelerate past highway cruise"],
   ["E", "Interact"],
   ["V", "Enter / exit car"],
   ["F", "Join nearby driver"],
-  ["M", "Map & fast travel"],
+  ["M", "Live GPS"],
   ["B", "Instructions"],
   ["C", "Character"],
   ["T", "Chat"],
   ["Esc", "Release mouse / menu"],
-  ["Click", "Fire on Saturday (UTC)"],
+  ["L", "Lock or unlock your door"],
+  ["Click", "Punch in a match / fire event weapon"],
 ];
 const blank = { x: 0, z: 56, a: 0, drive: false, ride: "" };
 export default function Page() {
   const [look, L] = useState(base),
     [menu, M] = useState("creator"),
     [spawn, S] = useState(0),
+    [target, destination] = useState(-1),
     [drop, D] = useState(false),
     [sound, A] = useState(true),
     [state, U] = useState<State>(),
@@ -184,7 +190,9 @@ export default function Page() {
     timer.current = window.setTimeout(() => N(""), 3200);
   }
   function send(b: Record<string, unknown>) {
-    queue.current.push(b);
+    queue.current.push(
+      b.act === "chat" ? { ...b, messageId: crypto.randomUUID() } : b,
+    );
   }
   function open(s: string) {
     D(false);
@@ -225,6 +233,21 @@ export default function Page() {
           s = await r.json();
         }
         if (stopped) return;
+        if (
+          !s.me ||
+          !Number.isFinite(s.me.coins) ||
+          !Number.isFinite(s.me.xp) ||
+          !s.me.look
+        )
+          throw Error("Incomplete account");
+        if (
+          session.current &&
+          !s.me.look.name &&
+          session.current.me.look.name
+        ) {
+          s.me = session.current.me;
+        }
+        s.chat = Array.from(new Map(s.chat.map((m) => [m.id, m])).values());
         if (next) queue.current.shift();
         if (first) {
           if (s.me.look.name && !started.current) L(s.me.look);
@@ -234,15 +257,15 @@ export default function Page() {
           toast(s.notice);
           game.current?.result(s.notice);
         }
-        if (session.current?.chat.at(-1) !== s.chat.at(-1)) J(Date.now());
+        if (session.current?.chat.at(-1)?.id !== s.chat.at(-1)?.id)
+          J(Date.now());
         session.current = s;
         U(s);
         O(local ? "Local play" : "Online");
       } catch (e) {
         O((e as Error).message === "Server full" ? "Server full" : "Offline");
       }
-      if (!stopped)
-        timeout = window.setTimeout(sync, live.current ? 100 : 1500);
+      if (!stopped) timeout = window.setTimeout(sync, live.current ? 70 : 1000);
     }
     sync();
     function keys(e: KeyboardEvent) {
@@ -373,7 +396,10 @@ export default function Page() {
     );
   }
   const self = state?.players.find((v) => v.id === state.id),
-    pos = game.current?.pos;
+    pos = game.current?.pos,
+    bout = state?.bout,
+    seconds =
+      bout && state ? Math.max(0, Math.ceil((bout.end - state.now) / 1000)) : 0;
   const home = !playing || menu === "creator";
   return (
     <main
@@ -554,9 +580,11 @@ export default function Page() {
             <span>
               <Users />
               {state.online} <Coins />
-              {state.me.coins} Cum-Coins · {self?.hp ?? 100} HP
+              {state.me.coins} Cum-Coins · {state.me.xp} MMA XP ·{" "}
+              {self?.hp ?? 100} HP
             </span>
           </div>
+          {pos && <Gps pos={pos} state={state} target={target} />}
           <div className="dot" />
           {!document.pointerLockElement && (
             <button className="capture" onClick={() => game.current?.lock()}>
@@ -569,25 +597,47 @@ export default function Page() {
           <div className="bottom">
             <div>
               {Date.now() - chatAt < 10000 &&
-                state.chat.slice(-3).map((m, i) => <p key={i}>{m}</p>)}
+                state.chat.slice(-3).map((m) => <p key={m.id}>{m.text}</p>)}
               <button onClick={() => open("chat")}>
                 <MessageSquare /> T · Chat
               </button>
             </div>
-            <span>
-              M · Map & travel　 B · Book　 C · Character　 Esc · Menu
-            </span>
+            <span>M · Live GPS　 B · Book　 C · Character　 Esc · Menu</span>
           </div>
-          {new Date(state.now).getUTCDay() === 6 && (
-            <div className="teams">
-              Team {1 + (self?.team || 0)} · {state.scores.join(" : ")} · Click
-              to fire · First to 10
+          {bout?.ids.includes(state.id) ? (
+            <div className="teams fight">
+              {bout.ids.map((id, i) => (
+                <div key={id}>
+                  {state.players.find((q) => q.id === id)?.name} · {bout.hp[i]}{" "}
+                  HP
+                  <progress max="100" value={bout.hp[i]} />
+                </div>
+              ))}
+              <strong>
+                {Math.floor(seconds / 60)}:
+                {String(seconds % 60).padStart(2, "0")}
+              </strong>
             </div>
+          ) : eventTime(state.now).camping ? (
+            <div className="teams">
+              Saturday · Aurora camp · Poop Elisha Forest ·{" "}
+              {state.me.event?.cycle === eventTime(state.now).cycle
+                ? state.me.event.hits
+                : 0}
+              /5 hits
+            </div>
+          ) : (
+            self?.armed && (
+              <div className="teams">
+                Team {1 + (self?.team || 0)} · {state.scores.join(" : ")} ·
+                Click to fire · First to 10
+              </div>
+            )
           )}
         </div>
       )}
       {menu && menu !== "creator" && (
-        <div className="overlay">
+        <div className={menu === "chat" ? "overlay corner" : "overlay"}>
           <section className={"panel modal " + menu}>
             <div className="row">
               <h1>
@@ -641,28 +691,25 @@ export default function Page() {
                     : "200 CC unlocks both vehicles and a full tank."}{" "}
                   Balance: {state.me.coins} CC
                 </p>
-                {[false, true].map((suv) => (
+                {fleet.map((title, variant) => (
                   <button
-                    key={String(suv)}
+                    key={title}
                     className="vehicleChoice"
                     onClick={() => {
-                      send({ act: "car", suv });
+                      send({ act: "car", suv: variant >= 4, variant });
                       close();
                     }}
                   >
                     <span>
-                      {suv
-                        ? "Summit SUV"
-                        : state.me.model
-                          ? "Custom car"
-                          : "Street sedan"}
+                      {title}
                       <small>
-                        {suv
+                        {variant >= 4
                           ? "High clearance · Roof rack · 2 seats"
                           : "Low stance · Sport handling · 2 seats"}
                       </small>
                     </span>
-                    {state.me.car && !!state.me.suv === suv ? (
+                    {!state.me.model &&
+                    (state.me.variant ?? (state.me.suv ? 4 : 0)) === variant ? (
                       <Check />
                     ) : (
                       <ArrowRight />
@@ -697,7 +744,7 @@ export default function Page() {
                 {playing && (
                   <>
                     <button onClick={() => open("map")}>
-                      <MapIcon /> Map & travel
+                      <MapIcon /> Live GPS
                     </button>
                     <button onClick={() => open("creator")}>
                       <UserRound /> Edit character
@@ -723,12 +770,15 @@ export default function Page() {
             )}
             {menu === "map" && (
               <>
+                {pos && state && (
+                  <Gps pos={pos} state={state} target={target} expanded />
+                )}
                 <div className="mapgrid">
                   {places.map(([name, x, z], i) => (
                     <button
                       key={name}
                       onClick={() => {
-                        game.current?.travel(i);
+                        destination(i === target ? -1 : i);
                         close();
                       }}
                     >
@@ -741,18 +791,21 @@ export default function Page() {
                   ))}
                 </div>
                 <p>
-                  Choose a destination to fast travel. Mine for Cum-Coins at
-                  Bonnie’s Puh, then visit the dealership. Custom GLB cars are
-                  available in Settings.
+                  Select a waypoint to follow on the GPS. Select it again to
+                  clear. Take either side road around the palace for the
+                  northbound highway.
                 </p>
               </>
             )}
             {menu === "chat" && (
               <>
                 <div className="messages">
-                  {state?.chat.slice(-10).map((s, i) => (
-                    <p key={i}>{s}</p>
-                  ))}
+                  {state?.chat
+                    .slice(-10)
+                    .reverse()
+                    .map((s) => (
+                      <p key={s.id}>{s.text}</p>
+                    ))}
                 </div>
                 <input
                   autoFocus
@@ -811,6 +864,107 @@ function Controls() {
           <kbd>{k}</kbd> {v}
         </div>
       ))}
+    </div>
+  );
+}
+
+function Gps({
+  pos,
+  state,
+  target,
+  expanded = false,
+}: {
+  pos: Engine["pos"];
+  state: State;
+  target: number;
+  expanded?: boolean;
+}) {
+  const goal = places[target],
+    r = expanded ? 165 : 74;
+  const x = pos.x,
+    z = pos.z;
+  // Use the nearest bypass to route around the palace, then follow the highway.
+  const bypass = x < 0 ? -54 : 54;
+  let wx = goal?.[1] ?? x,
+    wz = goal?.[2] ?? z;
+  if (goal && wz < -150 && z > -147) {
+    if (z > -90) {
+      wx = 0;
+      wz = -94;
+    } else if (z > -136) {
+      wx = bypass;
+      wz = Math.abs(x - bypass) < 7 ? -142 : -94;
+    } else {
+      wx = 0;
+      wz = Math.abs(x) < 6 ? goal[2] : -142;
+    }
+  } else if (goal && wz > -132 && z < -100) {
+    if (z < -149) {
+      wx = 0;
+      wz = -142;
+    } else {
+      wx = bypass;
+      wz = Math.abs(x - bypass) < 7 ? -94 : -142;
+    }
+  }
+  const scale = Math.min(
+    1,
+    (r * 0.82) / Math.max(1, Math.hypot(wx - x, wz - z)),
+  );
+  return (
+    <div className={expanded ? "gps expanded" : "gps"}>
+      <svg viewBox={`${x - r} ${z - r} ${2 * r} ${2 * r}`}>
+        <rect
+          x="-400"
+          y="-11200"
+          width="800"
+          height={forest + 11200}
+          fill="#234735"
+        />
+        <rect
+          x="-400"
+          y={forest}
+          width="800"
+          height={mountain - forest}
+          fill="#665444"
+        />
+        <g stroke="#737786" strokeWidth="7" fill="none">
+          <path d="M0 -11020V-142 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-145 96H145V-185" />
+          {[-60, -36, -12, 12, 36, 60].map((u) => (
+            <path key={u} d={`M-100 ${u}H100`} />
+          ))}
+        </g>
+        {places.map(([n, u, v]) => (
+          <circle key={n} cx={u} cy={v} r={r * 0.025} fill="white" />
+        ))}
+        {state.players
+          .filter((q) => q.id !== state.id)
+          .map((q) => (
+            <circle key={q.id} cx={q.x} cy={q.z} r={r * 0.034} fill="#69fff1" />
+          ))}
+        {goal && (
+          <g stroke="#cbff43" strokeWidth={r * 0.022}>
+            <path d={`M${x} ${z}L${wx} ${wz}`} strokeDasharray="4 3" />
+            <circle
+              cx={x + (wx - x) * scale}
+              cy={z + (wz - z) * scale}
+              r={r * 0.045}
+            />
+          </g>
+        )}
+        <path
+          transform={`translate(${x} ${z}) rotate(${(-pos.a * 180) / Math.PI}) scale(${r / 75})`}
+          d="M0 -10L7 8L0 5L-7 8Z"
+          fill="#cbff43"
+          stroke="#111"
+        />
+      </svg>
+      <b>N</b>
+      {goal && (
+        <div>
+          {goal[0]} · {Math.round(Math.hypot(goal[1] - x, goal[2] - z))} m
+        </div>
+      )}
     </div>
   );
 }

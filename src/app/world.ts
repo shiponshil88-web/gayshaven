@@ -2,8 +2,18 @@ import { traffic } from "./traffic";
 import { body } from "./physics";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { box, group, sign, person, city, car, suv } from "./city";
-import { base, height, lots, places, State } from "./shared";
+import { box, group, sign, person, city, car, suv, vehicle } from "./city";
+import {
+  base,
+  height,
+  lots,
+  places,
+  State,
+  mountain,
+  forest,
+  eventTime,
+  Peer,
+} from "./shared";
 import { cockpit, sky } from "./vehicle";
 interface UI {
   send: (data: Record<string, unknown>) => void;
@@ -37,7 +47,18 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const land = city(scene),
     cab = cockpit(scene, renderer),
     skyBox = sky(scene);
-  const pos = { jump: 0, speed: 0, x: 0, z: 0, a: 0, drive: false, ride: "" },
+  const pos = {
+      park: { x: 0, z: 0, a: 0 },
+      pitch: 0,
+      yaw: 0,
+      jump: 0,
+      speed: 0,
+      x: 0,
+      z: 0,
+      a: 0,
+      drive: false,
+      ride: "",
+    },
     pressed = new Set<string>(),
     { sin, cos, abs, min, max, PI } = Math;
   const clamp = (x: number, a: number, b: number) => max(a, min(b, x));
@@ -90,8 +111,23 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     new T.SphereGeometry(0.5, 10, 8),
   );
   const gun = box(cam, "#37383e", 0.18, -0.18, -0.44, 0.072, 0.095, 0.32);
+  gun.scale.set(0.14, 0.16, 0.8);
+  gun.position.set(0.23, -0.22, -0.67);
+  const barrel = box(
+    cam,
+    "#272631",
+    0.23,
+    -0.18,
+    -1.13,
+    0.115,
+    0.115,
+    0.5,
+    new T.CylinderGeometry(0.5, 0.5, 1, 12),
+  );
+  barrel.rotation.x = Math.PI / 2;
   const phantom = person(scene, { ...base, skin: 5 });
-  phantom.children.forEach((v) => {
+  phantom.traverse((v) => {
+    if (!(v instanceof T.Mesh)) return;
     (v as T.Mesh).material = new T.MeshBasicMaterial({ color: "#060509" });
   });
   box(phantom, "#09070a", 0, 1.37, -0.06, 0.54, 1, 0.43);
@@ -178,7 +214,50 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       .catch(() => ui.toast("Unable to load a shared car exterior"));
   }
   const others = new Map<string, { g: T.Group; key: string }>();
-  function travel(i: number) {
+  let exiting = false,
+    lockId: number | undefined,
+    lastState: State | undefined,
+    received = 0,
+    bodyYaw = 0;
+  const parkedPeers = new Map<string, T.Group>(),
+    camps = new Map<string, T.Group>();
+  let companion: T.Group | undefined;
+  const video = document.createElement("video");
+  video.crossOrigin = "anonymous";
+  video.loop = true;
+  video.muted = true;
+  video.playsInline = true;
+  function cinema(active: boolean) {
+    const screen = land.screen;
+    if (active && !screen.map) {
+      video.src =
+        process.env.NEXT_PUBLIC_CINEMA_URL ||
+        "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4";
+      screen.map = new T.VideoTexture(video);
+      screen.map.colorSpace = T.SRGBColorSpace;
+      screen.needsUpdate = true;
+      void video.play().catch(() => {
+        if (screen.map) ui.toast("Cinema stream unavailable");
+      });
+    } else if (!active && screen.map) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+      screen.map.dispose();
+      screen.map = null;
+      screen.needsUpdate = true;
+    }
+  }
+  function head(g: T.Group, p: Peer) {
+    const pivot = g.getObjectByName("head");
+    if (pivot) pivot.rotation.set(-(p.pitch || 0), p.yaw || 0, 0, "YXZ");
+  }
+  function punchPeer() {
+    ui.send({ act: "punch" });
+    flash = performance.now();
+    ui.ping(130);
+  }
+  function spawnAt(i: number) {
     const [, x, z] = places[i];
     pos.x = x;
     pos.z = z;
@@ -189,7 +268,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     raceTime = 0;
     if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
-  travel(spawn);
+  spawnAt(spawn);
+  parked.position.set(pos.x + 3.6, height(pos.x + 3.6, pos.z), pos.z);
+  Object.assign(pos.park, { x: parked.position.x, z: pos.z });
   function lock() {
     try {
       canvas.requestPointerLock?.()?.catch(() => {});
@@ -213,6 +294,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       lock();
       return;
     }
+    if (ring === 4) {
+      punchPeer();
+      return;
+    }
     if (gun.visible) {
       ui.send({ act: "shoot" });
       ui.ping(80);
@@ -233,6 +318,14 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (e.repeat) return;
     const key = e.key.toLowerCase(),
       s = ui.state();
+    if (key === "l" && lockId !== undefined) {
+      ui.send({ act: "lock", lot: lockId });
+      return;
+    }
+    if (ring === 4 && ["j", "k", "l", "i"].includes(key)) {
+      punchPeer();
+      return;
+    }
     if (ring === 1 && key === punch.toLowerCase()) {
       hits += 1 + Math.floor(s.me.xp / 6);
       flash = performance.now();
@@ -265,12 +358,27 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         }
         pos.drive = false;
         pos.ride = "";
+        exiting = true;
+        ui.send({ act: "exit" });
         speed = look = 0;
       } else if (!s.me.car)
         ui.toast("Buy a car at the dealership · 200 Cum-Coins");
       else if (!s.me.fuel) ui.toast("Empty tank · Travel to the fuel station");
       else {
+        if (
+          land.doors.some(
+            (d) =>
+              abs(pos.x - d.x) < d.w / 2 && pos.z < d.z && pos.z > d.z - d.d,
+          )
+        )
+          return ui.toast("Step outside to drive");
+        if (near(parked.position.x, parked.position.z, 6)) {
+          pos.x = parked.position.x;
+          pos.z = parked.position.z;
+          pos.a = parked.rotation.y;
+        }
         pos.drive = true;
+        ui.send({ act: "drive" });
         pitch = 0;
         parked.visible = false;
       }
@@ -285,7 +393,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       );
       if (driver) {
         resetMotion();
-        pos.ride = driver.id;
+        ui.send({ act: "ride", target: driver.id });
         look = pitch = 0;
       } else ui.toast("No nearby driver with a free seat");
     }
@@ -304,13 +412,11 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (
       abs(x) > 290 ||
       z > 238 ||
-      z < -1020 ||
+      z < -11020 ||
       (x < -14 && x > -62 && z < -148 && z > -357)
     )
       return false;
-    return !land.blocks.some(
-      ([a, b, w, d]) => abs(a - x) < w + r && abs(b - z) < d + r,
-    );
+    return !land.blocked(x, z, r);
   }
   function loop(t: number) {
     frame = requestAnimationFrame(loop);
@@ -322,7 +428,63 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       hour = (now % 3600000) / 150000,
       angle = ((hour - 6) / 12) * PI,
       day = clamp(sin(angle) * 3 + 0.45, 0, 1),
-      sat = new Date(now).getUTCDay() === 6;
+      event = eventTime(now).camping;
+    if (lastState !== s) {
+      received = t;
+      lastState = s;
+      if (s.admitted) {
+        exiting = true;
+        pos.x = -134;
+        pos.z = 79;
+        pos.a = 0;
+        pos.drive = false;
+        pos.ride = "";
+        resetMotion();
+      }
+      if (!me?.ride) exiting = false;
+      if (!exiting && me?.ride && !pos.drive && me.ride !== pos.ride) {
+        pos.ride = me.ride;
+        pos.x = me.x;
+        pos.z = me.z;
+        pos.a = me.a;
+        resetMotion();
+      }
+      if (
+        pos.ride &&
+        me &&
+        !me.ride &&
+        !s.players.some((p) => p.id === pos.ride)
+      ) {
+        pos.ride = "";
+        look = 0;
+      }
+    }
+    const activeBout = s.bout?.ids.includes(s.id);
+    land.trainer.visible = !s.bout;
+    phantom.visible = pos.z < mountain && pos.z > forest;
+    elisha.visible = pos.z < forest;
+    for (const d of land.doors) {
+      const allowed =
+        !s.locked?.includes(d.id) ||
+        (d.id === -1 ? s.admin : s.me.homes.includes(d.id));
+      const open =
+        !pos.drive &&
+        !pos.ride &&
+        near(d.x, d.z, 3.25) &&
+        (allowed || pos.z < d.z);
+      const other = s.players.some(
+        (q) =>
+          q.id !== s.id &&
+          !q.drive &&
+          !q.ride &&
+          Math.hypot(q.x - d.x, q.z - d.z) < 3,
+      );
+      d.mesh.position.x +=
+        ((open || (other && !s.locked?.includes(d.id)) ? d.x + 2.25 : d.x) -
+          d.mesh.position.x) *
+        min(1, dt * 13);
+      d.block[2] = open ? -5 : 1.15;
+    }
     const waiting = s.racers.includes(s.id) && s.race > now && !s.winner;
     if (waiting && pos.drive) {
       raceTime = s.race;
@@ -333,23 +495,31 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     const paused = ui.paused() || waiting || me?.hp === 0;
     if (paused) blur();
-    if (!s.me.fuel && pos.drive) {
-      parked.position.set(pos.x, height(pos.x, pos.z), pos.z);
-      parked.rotation.y = pos.a;
-      pos.drive = false;
-      resetMotion();
-    }
+    if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
         (down("w") || down("arrowup")) - (down("s") || down("arrowdown")),
       turn =
         (down("a") || down("arrowleft")) - (down("d") || down("arrowright"));
-    const driver = s.players.find((v) => v.id === pos.ride && v.drive);
+    const owner = s.players.find((v) => v.id === pos.ride);
+    const driver = owner?.drive
+      ? owner
+      : owner?.park
+        ? { ...owner, ...owner.park, speed: 0 }
+        : undefined;
     const big = !!(pos.ride ? driver?.suv : s.me.suv);
     const eye = big ? 1.77 : 1.38;
-    const selection = s.me.suv ? "suv" : s.me.model || "sedan";
+    const variant = s.me.variant ?? (s.me.suv ? 4 : 0);
+    const selection = s.me.model || String(variant);
     if (selection !== exterior) {
       exterior = selection;
-      display(s.me.suv ? utility : cache.get(selection) || stock);
+      display(
+        cache.get(selection) ||
+          (variant === 0
+            ? stock
+            : variant === 4
+              ? utility
+              : vehicle(new T.Group(), variant)),
+      );
     }
     if (s.me.model && !s.me.suv) load(s.me.model);
     parked.visible = !pos.drive;
@@ -359,28 +529,28 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     let dx = 0,
       dz = 0;
     if (pos.ride) {
-      if (
-        driver &&
-        !s.players.some(
-          (v) =>
-            v.ride === pos.ride && v.id !== s.id && (!me?.ride || v.id < s.id),
-        )
-      ) {
-        pos.x = driver.x;
-        pos.z = driver.z;
-        pos.a = driver.a;
-      } else {
-        pos.ride = "";
-        look = 0;
+      if (driver) {
+        const dtNet = min(0.15, (t - received) / 1000),
+          lead = (driver.speed || 0) * dtNet;
+        const f = 1 - Math.exp(-dt * 17);
+        pos.x += (driver.x - sin(driver.a) * lead - pos.x) * f;
+        pos.z += (driver.z - cos(driver.a) * lead - pos.z) * f;
+        pos.a += Math.atan2(sin(driver.a - pos.a), cos(driver.a - pos.a)) * f;
       }
     } else if (pos.drive) {
-      speed = paused
-        ? 0
-        : clamp(
-            speed + forward * dt * (speed * forward < 0 ? 23 : big ? 8.5 : 10),
-            -10,
-            big ? 44 : 52,
-          );
+      speed =
+        paused || !s.me.fuel
+          ? 0
+          : clamp(
+              speed +
+                forward * dt * (speed * forward < 0 ? 23 : big ? 8.5 : 10),
+              -10,
+              pos.z < -195 && pos.z > mountain && !down("shift")
+                ? 25.1
+                : big
+                  ? 44
+                  : 52,
+            );
       speed *= Math.exp(-dt * (down(" ") ? 6 : forward ? 0.07 : 0.78));
       const yaw = turn * dt * clamp(speed * 0.25, -1, 1) * (big ? 1.36 : 1.64);
       const oldHeading = pos.a;
@@ -417,7 +587,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       visible,
       dt,
       valid,
-      hour >= 3 && hour < 4 && pos.z < -690,
+      (event || (hour >= 3 && hour < 4)) && pos.z < forest,
       !!pos.ride,
     );
     if (!pos.ride) {
@@ -440,6 +610,17 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         }
       }
     }
+    if (!pos.drive) {
+      pos.park.x = parked.position.x;
+      pos.park.z = parked.position.z;
+      pos.park.a = parked.rotation.y;
+    }
+    const diff = Math.atan2(sin(pos.a - bodyYaw), cos(pos.a - bodyYaw));
+    bodyYaw =
+      pos.a -
+      clamp(diff, -0.95, 0.95) * Math.exp(-dt * (forward || turn ? 9 : 0.55));
+    pos.pitch = pitch;
+    pos.yaw = pos.drive || pos.ride ? look : pos.a - bodyYaw;
     pos.speed = pos.drive ? speed : 0;
     landing *= Math.exp(-dt * 12);
     shake *= Math.exp(-dt * 10);
@@ -477,6 +658,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     skyBox.dome.position.copy(cam.position);
     skyBox.uniforms.day.value = day;
     skyBox.uniforms.time.value = angle;
+    skyBox.stars.material.opacity = (1 - day) * 0.85;
+    skyBox.uniforms.aurora.value = event && z < forest ? 1 : 0;
+    skyBox.uniforms.drift.value = t * 0.00044;
+    land.illuminate(x, z);
+    cinema(abs(x - 121) < 9.8 && z > 71.12 && z < 86.95);
+    fog.density = phantom.visible ? 0.009 : 0.0035;
     fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
     sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46);
     sun.intensity = day * 2.4;
@@ -486,6 +673,84 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     land.light.emissiveIntensity = (1 - day) * 3;
     headlamp.position.set(x - 4 * sin(a), ground + 2, z - 4 * cos(a));
     headlamp.intensity = (1 - day) * (inside ? 70 : 16);
+    for (const [id, g] of parkedPeers)
+      if (
+        !s.players.some(
+          (q) => q.id === id && !q.drive && q.park && q.id !== pos.ride,
+        )
+      ) {
+        scene.remove(g);
+        parkedPeers.delete(id);
+      }
+    for (const [id, g] of camps)
+      if (!s.players.some((q) => q.id === id && q.camp)) {
+        scene.remove(g);
+        camps.delete(id);
+      }
+    for (const q of s.players) {
+      if (q.camp) {
+        const u = q.camp.x + 3,
+          v = q.camp.z - 3;
+        let g = camps.get(q.id);
+        if (!g) {
+          g = group(scene);
+          camps.set(q.id, g);
+          box(g, "#e87d2e", 0, 1, 0, 4, 3, 4, new T.ConeGeometry(0.5, 1, 4));
+          box(
+            g,
+            "!#ff932a",
+            -2,
+            0.54,
+            2,
+            0.82,
+            1.2,
+            0.82,
+            new T.ConeGeometry(0.5, 1, 7),
+          );
+        }
+        g.position.set(u, height(u, v), v);
+        g.children[1].scale.y = 1.1 + 0.23 * sin(t * 0.015);
+        g.children[1].position.y = height(u - 2, v + 2) - g.position.y + 0.5;
+      }
+      if (q.id === s.id || q.drive || !q.park || q.id === pos.ride) continue;
+      let g = parkedPeers.get(q.id);
+      const k = [
+        q.model,
+        q.variant,
+        q.suv,
+        cache.get(q.model || "")?.uuid,
+      ].join();
+      if (q.model) load(q.model);
+      if (!g || g.name !== k) {
+        if (g) scene.remove(g);
+        g =
+          cache.get(q.model || "")?.clone() ||
+          vehicle(scene, q.variant ?? (q.suv ? 4 : 0));
+        g.name = k;
+        scene.add(g);
+        parkedPeers.set(q.id, g);
+      }
+      g.position.set(q.park.x, height(q.park.x, q.park.z), q.park.z);
+      g.rotation.y = q.park.a;
+    }
+    const seatmate = pos.drive
+      ? s.players.find((q) => q.ride === s.id)
+      : pos.ride && owner?.drive
+        ? owner
+        : undefined;
+    if (!seatmate || seatmate.id !== companion?.name) {
+      if (companion) cab.g.remove(companion);
+      companion = undefined;
+    }
+    if (seatmate) {
+      if (!companion) {
+        companion = person(cab.g, seatmate);
+        companion.name = seatmate.id;
+        companion.rotation.y = PI;
+      }
+      companion.position.set(pos.drive ? 0.36 : -0.36, -1.6, 0);
+      head(companion, seatmate);
+    }
     for (const [id, v] of others)
       if (!visible.some((p) => p.id === id)) {
         scene.remove(v.g);
@@ -496,6 +761,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       const custom = cache.get(p.model || "");
       const key = [
         p.suv,
+        p.variant,
         custom?.uuid,
         p.drive,
         p.name,
@@ -509,10 +775,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         if (v) scene.remove(v.g);
         const g = p.drive
           ? p.suv
-            ? suv(scene)
+            ? vehicle(scene, p.variant ?? 4)
             : custom
               ? custom.clone()
-              : car(scene)
+              : vehicle(scene, p.variant)
           : person(scene, p);
         scene.add(g);
         sign(g, p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
@@ -523,7 +789,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         new T.Vector3(p.x, height(p.x, p.z) + (p.jump || 0), p.z),
         min(1, dt * 10),
       );
-      v.g.rotation.y = p.a + (p.drive ? 0 : PI);
+      v.g.rotation.y = p.a + (p.drive ? 0 : PI - (p.yaw || 0));
+      if (!p.drive) {
+        head(v.g, p);
+        const arm = v.g.children[2];
+        arm.rotation.x = now - (p.punchAt || 0) < 230 ? -1.5 : 0;
+      }
       v.g.children
         .at(-1)!
         .quaternion.copy(v.g.quaternion)
@@ -532,9 +803,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     let hint = "",
       zone =
-        z < -690
+        z < forest
           ? "Poop Elisha Forest"
-          : z < -340
+          : z < mountain
             ? "The Mountains"
             : z < -132
               ? "Highway"
@@ -546,7 +817,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
                     ? "Drag Strip"
                     : z > 110
                       ? "Qasim Avenue"
-                      : "Susrutha Hills";
+                      : "Sasrutha Hils";
     interact = () => {};
     function prompt(txt: string, act: string, lot?: number) {
       hint = "E  ·  " + txt;
@@ -559,10 +830,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (near(-113, 73))
       prompt(hasPick ? "Pickaxe equipped" : "Take wall pickaxe", "pick");
     if (near(-113, 18, 9.8)) {
-      if (hasPick) prompt("Mine crystals · +50 Cum-Coins", "mine");
+      if (hasPick) prompt("Mine crystals · +10 Cum-Coins", "mine");
       else hint = "Collect the pickaxe at the entrance";
     }
-    if (near(-57, 91)) {
+    if (abs(x + 57) < 17.5 && z > 69 && z < 94) {
       if (!inside) {
         hint =
           "E  ·  Car dealership" +
@@ -570,7 +841,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         interact = () => ui.open("dealer");
       }
     }
-    if (near(47, 91, 9.8)) {
+    if (near(47, 85, 12)) {
       if (s.me.car) prompt("Shuhaib · Fill tank · 20 CC", "fuel");
       else hint = "Buy a car first";
     }
@@ -580,16 +851,46 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       hint = "E  ·  Set Coach Siraj photo";
       interact = () => ui.open("coach");
     }
+    lockId = undefined;
+    if (!inside && z < mountain)
+      prompt(
+        event && z < forest
+          ? "Join Saturday aurora camp"
+          : "Set up tent & campfire",
+        "camp",
+      );
+    if (!inside && near(0, -114, 4.9)) {
+      if (s.admin) {
+        lockId = -1;
+        hint =
+          "Admin Palace · L to " + (s.locked?.includes(-1) ? "unlock" : "lock");
+      } else if (s.locked?.includes(-1))
+        hint = "Palace locked · Admin access only";
+    }
     lots.forEach(([u, v], i) => {
-      if (near(u, v + 7, 5)) {
-        if (s.owned.includes(i))
+      if (
+        near(u, v + 7, 5) ||
+        (s.me.homes.includes(i) && near(u, v + 5, 4.9))
+      ) {
+        if (s.me.homes.includes(i) && near(u, v + 5, 4.9)) {
+          lockId = i;
+          hint =
+            "Villa " +
+            (i + 1) +
+            " · L to " +
+            (s.locked?.includes(i) ? "unlock" : "lock");
+        } else if (s.locked?.includes(i)) hint = "Villa locked";
+        else if (s.owned.includes(i))
           hint =
             (s.me.homes.includes(i) ? "Your villa " : "Owned villa ") + (i + 1);
         else prompt("Buy villa " + (i + 1) + " · 400 CC", "house", i);
       }
     });
-    if (abs(x - 96) < 4.5 && abs(z - 73) < 4.5 && !inside) {
-      if (!ring) {
+    if (activeBout) {
+      ring = 4;
+      hint = s.bout?.result || "Click to punch · Face your opponent";
+    } else if (abs(x - 96) < 4.5 && abs(z - 73) < 4.5 && !inside) {
+      if (!ring || ring === 4) {
         ring = 1;
         hits = 0;
         life = 5;
@@ -627,8 +928,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (waiting)
       hint = `Starting in ${Math.ceil((s.race - now) / 1000)} · ${s.racers.length}/4 racers`;
     else if (raceTime === s.race && raceTime && pos.drive) {
-      if (s.winner) hint = "Winner · " + s.winner;
-      else if (now - raceTime < 45000) {
+      if (s.winner) {
+        if (now + t - received - (s.wonAt ?? now) < 5000)
+          hint = "Winner · " + s.winner;
+      } else if (now - raceTime < 45000) {
         hint = `Race · ${max(0, Math.round(z + 115))} m remaining`;
         if (z < -115 && finish !== raceTime) {
           ui.send({ act: "finish" });
@@ -638,26 +941,39 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if ((s.winner || now - raceTime >= 45000) && near(145, 94, 11))
         prompt("New drag race", "race");
     }
-    phantom.visible = z < -340 && z > -690;
+    phantom.visible = z < mountain && z > forest;
 
     phantom.lookAt(x, phantom.position.y, z);
-    elisha.visible = z < -690;
+    elisha.visible = z < forest;
     poop.visible = false;
     dirt.visible = t < splat;
     if (elisha.visible) {
-      const chase = hour >= 3 && hour < 4;
+      const chase = event || (hour >= 3 && hour < 4);
 
       const v = elisha.position;
       elisha.lookAt(x, v.y, z);
       if (chase) {
-        hint = "RUN!  ·  Elisha is throwing poop";
+        if (!hint) hint = "RUN!  ·  Elisha is throwing poop";
 
-        if (t - throwTime > 1900) {
+        if (event) {
+          const shot = s.projectile;
+          if (shot) {
+            const f = clamp((now + t - received - shot.at) / 1200, 0, 1);
+            poop.visible = f < 1;
+            poop.position
+              .copy(v)
+              .lerp(
+                new T.Vector3(shot.x, height(shot.x, shot.z) + 1.55, shot.z),
+                f,
+              );
+            poop.position.y += 1.35 * (1 - f) + sin(f * PI) * 3;
+          }
+        } else if (t - throwTime > 1900) {
           throwTime = t;
           poop.position.set(v.x, v.y + 1.4, v.z);
           poop.userData.dest = cam.position.clone();
         }
-        if (poop.userData.dest) {
+        if (!event && poop.userData.dest) {
           const f = (t - throwTime) / 1200;
           poop.visible = f < 1;
           poop.position.copy(v).lerp(poop.userData.dest, f);
@@ -673,8 +989,11 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
     }
     if (me?.hp === 0) hint = "Knocked out · Recovering…";
+
     if (!hint && !inside && visible.some((v) => v.drive && near(v.x, v.z, 6)))
       hint = "F  ·  Ride with driver";
+    if (!inside && near(parked.position.x, parked.position.z, 6) && !hint)
+      hint = "V  ·  Drive your car";
     if (inside && !hint)
       hint = pos.ride
         ? "Passenger · V to exit"
@@ -686,9 +1005,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     held.visible = hasPick && x < -100 && z < 82 && !inside;
     held.rotation.x = -max(0, 1 - (t - flash) / 320);
-    fist.visible = ring === 1;
+    fist.visible = ring === 1 || ring === 4;
     fist.position.z = -0.32 - max(0, 1 - (t - flash) / 280) * 0.36;
-    gun.visible = sat && !inside && !ring && !held.visible;
+    barrel.visible = gun.visible =
+      !!me?.armed && !inside && !ring && !held.visible;
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
     cab.g.visible = inside;
     if (inside) {
@@ -701,11 +1021,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   frame = requestAnimationFrame(loop);
   return {
     pos,
-    travel,
+
     lock,
     photo: land.photo,
     result: (n: string) => {
       if (n.includes("Pickaxe")) hasPick = true;
+      if (n.startsWith("Elisha ·")) splat = performance.now() + 1500;
     },
     async model(f: File) {
       try {
@@ -746,6 +1067,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       window.removeEventListener("resize", resize);
       window.removeEventListener("blur", blur);
       canvas.removeEventListener("click", click);
+      cinema(false);
       cab.dispose();
       renderer.dispose();
       canvas.remove();

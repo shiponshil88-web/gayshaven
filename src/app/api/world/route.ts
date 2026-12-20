@@ -1,7 +1,18 @@
 import { db } from "@/db";
 import { sql, eq } from "drizzle-orm";
 import { residents, villas, models } from "@/db/schema";
-import { Account, base, Peer, lots } from "../../shared";
+import {
+  Account,
+  base,
+  Peer,
+  lots,
+  Message,
+  ThrowTarget,
+  Bout,
+  eventTime,
+  forest,
+  mountain,
+} from "../../shared";
 
 type Client = {
   p: Peer;
@@ -12,10 +23,15 @@ type Client = {
   fuel: number;
   dead: number;
   pick: boolean;
+  projectile?: ThrowTarget;
+  nextThrow?: number;
 };
 const clients = new Map<string, Client>(),
   homes = new Map<number, string>();
-let chat: string[] = [],
+const locked = new Set<number>();
+let bout: Bout | undefined,
+  wonAt = 0;
+let chat: Message[] = [],
   race = 0,
   racers: string[] = [],
   winner = "",
@@ -29,10 +45,17 @@ async function init() {
   await db.execute(
     sql`create table if not exists villas (id integer primary key,owner text not null)`,
   );
-  for (const v of await db.select().from(villas)) homes.set(v.id, v.owner);
+  await db.execute(
+    sql`alter table villas add column if not exists locked boolean not null default false`,
+  );
+  for (const v of await db.select().from(villas)) {
+    if (v.id >= 0) homes.set(v.id, v.owner);
+    if (v.locked) locked.add(v.id);
+  }
 }
-const say = (s: string) => {
-  chat = [...chat.slice(-24), s];
+const say = (s: string, id = String(crypto.randomUUID())) => {
+  if (chat.some((m) => m.id === id)) return;
+  chat = [...chat.slice(-24), { text: s, id }];
 };
 async function save(key: string, m: Account) {
   await db
@@ -40,16 +63,44 @@ async function save(key: string, m: Account) {
     .values({ key, data: m })
     .onConflictDoUpdate({ target: residents.key, set: { data: m } });
 }
+// Serialize the short state transitions so overlapping requests cannot double-book seats or spend twice.
+let pending = Promise.resolve();
 export async function POST(req: Request) {
-  const b = await req.json(),
-    key = String(b.key),
+  const data = await req.json();
+  const result = pending.then(() => tick(data));
+  pending = result.then(
+    () => {},
+    () => {},
+  );
+  return result;
+}
+async function tick(b: Record<string, any>) {
+  const key = String(b.key),
     now = Date.now();
   if (!/^[\da-f-]{36}$/.test(key)) return new Response(null, { status: 400 });
-  await (ready ??= init());
+  await (ready ??= init().catch((err) => {
+    ready = undefined;
+    throw err;
+  }));
+  if (
+    (winner && now - wonAt >= 5000) ||
+    (!winner && race && now - race >= 45000)
+  ) {
+    race = 0;
+    winner = "";
+    racers = [];
+  }
+  const admin = !!process.env.GH_ADMIN_KEY && key === process.env.GH_ADMIN_KEY;
   for (const [k, v] of clients)
     if (now - v.last > 12000) {
       clients.delete(k);
-      await save(k, v.m);
+      // Currency and XP are saved on mutation. Expiring a stale session must not overwrite them.
+      await db
+        .update(residents)
+        .set({
+          data: sql`jsonb_set(${residents.data},'{fuel}',to_jsonb(${v.m.fuel}::float8))`,
+        })
+        .where(eq(residents.key, k));
     }
   let c = clients.get(key);
   if (!c) {
@@ -59,10 +110,17 @@ export async function POST(req: Request) {
       look: base,
       coins: 0,
       xp: 0,
-      fuel: 0,
-      car: false,
+      fuel: 7200,
+      car: true,
       homes: [],
     };
+    if (!Number.isFinite(m.coins) || !Number.isFinite(m.xp))
+      return new Response(null, { status: 503 });
+    if (!r || !m.car) {
+      m.car = true;
+      m.fuel = 7200;
+      await save(key, m);
+    }
     m.homes = Array.from(homes)
       .filter((v) => v[1] === key)
       .map((v) => v[0]);
@@ -70,6 +128,7 @@ export async function POST(req: Request) {
       p: {
         ...m.look,
         model: m.model,
+        variant: m.variant,
         suv: m.suv,
         id: crypto.randomUUID().slice(0, 10),
         x: 0,
@@ -97,7 +156,7 @@ export async function POST(req: Request) {
     dirty = false;
   if (p.drive) {
     m.fuel = Math.max(0, m.fuel - (now - c.last) / 1000);
-    if (now - c.fuel > 15000 || !m.fuel) {
+    if (now - c.fuel > 15000) {
       dirty = true;
       c.fuel = now;
     }
@@ -122,7 +181,35 @@ export async function POST(req: Request) {
     p.x = b.x;
     p.z = b.z;
     p.a = b.a;
-    p.drive = !!(b.drive && m.car && m.fuel > 0);
+    p.pitch = Number.isFinite(b.pitch)
+      ? Math.max(-1.4, Math.min(1.4, b.pitch))
+      : 0;
+    p.yaw = Number.isFinite(b.yaw) ? Math.max(-1.5, Math.min(1.5, b.yaw)) : 0;
+    if (b.park && [b.park.x, b.park.z, b.park.a].every(Number.isFinite))
+      p.park = b.park;
+    if (b.act === "exit") {
+      p.drive = false;
+      p.ride = "";
+    }
+    if (
+      (b.act === "drive" ||
+        (b.drive && !p.drive && !p.ride && b.resume && b.act !== "exit")) &&
+      m.car &&
+      !p.ride
+    )
+      p.drive = true;
+    if (b.act === "ride" && !p.drive && !p.ride) {
+      const driver = players.find(
+        (q) => q !== p && q.id === b.target && q.drive,
+      );
+      if (
+        driver &&
+        Math.hypot(p.x - driver.x, p.z - driver.z) < 8 &&
+        !players.some((q) => q.ride === driver.id)
+      )
+        p.ride = driver.id;
+      else notice = "Passenger seat unavailable";
+    }
     p.speed =
       p.drive && Number.isFinite(b.speed)
         ? Math.max(-15, Math.min(55, b.speed))
@@ -131,26 +218,176 @@ export async function POST(req: Request) {
       !p.drive && Number.isFinite(b.jump)
         ? Math.max(0, Math.min(2, b.jump))
         : 0;
-    const driver = players.find((v) => v.id === b.ride && v.drive && v !== p);
-    p.ride =
-      driver &&
-      (p.ride === driver.id ||
-        Math.hypot(p.x - driver.x, p.z - driver.z) < 7) &&
-      !players.some((v) => v !== p && v.ride === driver.id)
-        ? driver.id
-        : "";
-    if (p.ride && driver) {
-      p.x = driver.x;
-      p.z = driver.z;
-      p.drive = false;
+    for (const rider of players) {
+      if (!rider.ride) continue;
+      const owner = players.find((q) => q.id === rider.ride);
+      const seat = owner?.drive ? owner : owner?.park;
+      if (!seat) {
+        rider.ride = "";
+        continue;
+      }
+      rider.x = seat.x;
+      rider.z = seat.z;
+      rider.a = seat.a;
+      rider.jump = 0;
     }
   }
   const near = (x: number, z: number, r = 6) =>
     Math.hypot(x - p.x, z - p.z) < r;
   const act = b.act;
+  const { cycle, camping } = eventTime(now);
+  let admitted = false;
+  if (m.event && m.event.cycle < cycle - 1) {
+    delete m.event;
+    dirty = true;
+  }
+  p.armed = !!(
+    m.event?.camped &&
+    m.event.cycle === cycle - 1 &&
+    m.event.hits < 5
+  );
+  const fighters = players.filter(
+    (q) =>
+      !q.drive &&
+      !q.ride &&
+      Math.abs(q.x - 96) < 4.5 &&
+      Math.abs(q.z - 73) < 4.5 &&
+      q.hp > 0,
+  );
+  if (bout) {
+    if (
+      !bout.result &&
+      (now >= bout.end ||
+        bout.ids.some((id) => !fighters.some((q) => q.id === id)))
+    ) {
+      const missing = bout.ids.findIndex(
+        (id) => !fighters.some((q) => q.id === id),
+      );
+      const win =
+        missing >= 0
+          ? 1 - missing
+          : bout.hp[0] === bout.hp[1]
+            ? -1
+            : Number(bout.hp[1] > bout.hp[0]);
+      bout.result =
+        win < 0
+          ? "Draw"
+          : (players.find((q) => q.id === bout!.ids[win])?.name || "Opponent") +
+            " wins";
+      bout.end = now;
+    }
+    if (bout.result && now - bout.end > 5000) bout = undefined;
+  }
+  if (!bout && fighters.length >= 2)
+    bout = {
+      ids: fighters.slice(0, 2).map((q) => q.id),
+      hp: [100, 100],
+      end: now + 60000,
+    };
+  if (
+    act === "punch" &&
+    bout &&
+    !bout.result &&
+    bout.ids.includes(p.id) &&
+    now - (p.punchAt || 0) > 360
+  ) {
+    p.punchAt = now;
+    const other = 1 - bout.ids.indexOf(p.id),
+      q = fighters.find((q) => q.id === bout!.ids[other]);
+    if (
+      q &&
+      near(q.x, q.z, 2.65) &&
+      Math.cos(Math.atan2(p.x - q.x, p.z - q.z) - p.a) > 0.35
+    ) {
+      bout.hp[other] = Math.max(
+        0,
+        bout.hp[other] - 10 - Math.min(8, Math.floor(m.xp / 6)),
+      );
+      if (!bout.hp[other]) {
+        bout.result = p.name + " wins by KO";
+        bout.end = now;
+      }
+    }
+  }
+  if (act === "camp" && p.name && !p.drive && !p.ride && p.z < mountain) {
+    p.camp = { x: p.x, z: p.z };
+    notice = "Camp set up";
+    if (p.z < forest && camping) {
+      if (m.event?.cycle !== cycle) m.event = { cycle, hits: 0, camped: true };
+      m.event.camped = true;
+      dirty = true;
+      notice = "Aurora camp · Dodge Elisha until midnight";
+    }
+  }
+  // Aim once at release. Movement during the flight is what dodges a hit.
+  if (
+    camping &&
+    p.name &&
+    p.z < forest &&
+    !(m.event?.cycle === cycle && m.event.hits >= 5)
+  ) {
+    if (c.projectile && now >= c.projectile.at + 1200) {
+      if (near(c.projectile.x, c.projectile.z, 2.5)) {
+        if (m.event?.cycle !== cycle)
+          m.event = { cycle, hits: 0, camped: false };
+        m.event.hits++;
+        dirty = true;
+        notice = `Elisha · ${m.event.hits}/5 hits`;
+        if (m.event.hits >= 5) {
+          m.event.hospital = true;
+          p.armed = false;
+        }
+      }
+      c.projectile = undefined;
+    }
+    if (!c.projectile && now >= (c.nextThrow || 0)) {
+      c.projectile = { x: p.x, z: p.z, at: now };
+      c.nextThrow = now + 1900;
+    }
+  } else c.projectile = undefined;
+  if (m.event?.hospital) {
+    if (near(-134, 79, 9)) {
+      m.event.hospital = false;
+      dirty = true;
+    } else {
+      admitted = true;
+      p.drive = false;
+      p.ride = "";
+      p.x = -134;
+      p.z = 79;
+      notice = "Five hits · Hospitalized with Jayden and Junaid · No weapons";
+    }
+  }
+  if (act === "lock" && p.name && Number.isInteger(b.lot)) {
+    const id = b.lot,
+      palace = id === -1;
+    if (
+      (palace && admin && near(0, -114, 5)) ||
+      (!palace &&
+        homes.get(id) === key &&
+        near(lots[id][0], lots[id][1] + 5, 5))
+    ) {
+      const value = !locked.has(id);
+      if (palace)
+        await db
+          .insert(villas)
+          .values({ id, owner: key, locked: value })
+          .onConflictDoUpdate({ target: villas.id, set: { locked: value } });
+      else
+        await db.update(villas).set({ locked: value }).where(eq(villas.id, id));
+      if (value) locked.add(id);
+      else locked.delete(id);
+      notice = value ? "Door locked" : "Door unlocked";
+    } else notice = "Owner access only";
+  }
   if (act && p.name) {
-    if (act === "car" && near(-57, 91) && (m.car || m.coins >= 200)) {
-      m.suv = p.suv = b.suv === true;
+    if (act === "car" && near(-57, 80, 22) && (m.car || m.coins >= 200)) {
+      m.variant = p.variant =
+        Number.isInteger(b.variant) && b.variant >= 0 && b.variant < 6
+          ? b.variant
+          : 0;
+      m.suv = p.suv = (m.variant ?? 0) >= 4;
+      m.model = p.model = undefined;
       dirty = true;
       notice = m.suv
         ? "SUV selected · V to drive"
@@ -169,7 +406,10 @@ export async function POST(req: Request) {
       }
     }
     if (act === "chat" && now - c.msg > 500) {
-      say(`${p.name}: ${String(b.text).slice(0, 150)}`);
+      say(
+        `${p.name}: ${String(b.text).slice(0, 150)}`,
+        p.id + String(b.messageId || now),
+      );
       c.msg = now;
     }
     if (act === "pick" && near(-113, 73)) {
@@ -177,8 +417,8 @@ export async function POST(req: Request) {
       notice = "Pickaxe equipped";
     }
     if (act === "mine" && c.pick && near(-113, 18, 10) && now - c.work > 550) {
-      m.coins += 50;
-      notice = "+50 Cum-Coins";
+      m.coins += 10;
+      notice = "+10 Cum-Coins";
       c.work = now;
       dirty = true;
     }
@@ -189,13 +429,14 @@ export async function POST(req: Request) {
       dirty = true;
     }
     const cost =
-      act === "car" && near(-57, 91) && !m.car
+      act === "car" && near(-57, 80, 22) && !m.car
         ? 200
-        : act === "fuel" && near(47, 91, 10) && m.car
+        : act === "fuel" && near(47, 85, 13) && m.car
           ? 20
           : act === "food" && near(10, 163)
             ? 5
             : act === "house" &&
+                Number.isInteger(b.lot) &&
                 lots[b.lot] &&
                 near(lots[b.lot][0], lots[b.lot][1] + 7)
               ? 400
@@ -206,21 +447,43 @@ export async function POST(req: Request) {
       else {
         let ok = true;
         if (cost === 400) {
-          ok = !!(
-            await db
+          const updated = await db.transaction(async (tx) => {
+            const [row] = await tx
+              .select()
+              .from(residents)
+              .where(eq(residents.key, key))
+              .for("update");
+            const account = row.data as Account;
+            if (!(account.coins >= 400)) return;
+            const claimed = await tx
               .insert(villas)
               .values({ id: b.lot, owner: key })
               .onConflictDoNothing()
-              .returning()
-          ).length;
-          if (ok) {
-            m.homes.push(b.lot);
+              .returning();
+            if (!claimed.length) return;
+            const next = {
+              ...account,
+              coins: account.coins - 400,
+              homes: [...m.homes, b.lot],
+              fuel: m.fuel,
+            };
+            await tx
+              .update(residents)
+              .set({ data: next })
+              .where(eq(residents.key, key));
+            return next;
+          });
+          ok = !!updated;
+          if (updated) {
+            Object.assign(m, updated);
             homes.set(b.lot, key);
           }
         }
         if (ok) {
-          m.coins -= cost;
-          dirty = true;
+          if (cost !== 400) {
+            m.coins -= cost;
+            dirty = true;
+          } else dirty = false;
           if (cost === 200) m.car = true;
           if (cost === 20 || cost === 200) m.fuel = 7200;
           if (cost === 5) p.hp = 100;
@@ -247,15 +510,21 @@ export async function POST(req: Request) {
       act === "finish" &&
       racers.includes(p.id) &&
       now > race + 3000 &&
+      p.drive &&
+      Math.abs(p.x - 145) <= 9 &&
       p.z < -115 &&
       !winner
     ) {
       winner = p.name;
+      wonAt = now;
       say(`🏁 ${winner} won the drag race`);
     }
     if (
       act === "shoot" &&
-      new Date(now).getUTCDay() === 6 &&
+      m.event?.cycle === cycle - 1 &&
+      p.armed &&
+      !p.drive &&
+      !p.ride &&
       now - p.shot > 400 &&
       p.hp > 0
     ) {
@@ -263,12 +532,14 @@ export async function POST(req: Request) {
       for (const t of all) {
         const q = t.p;
         if (
+          t.m.event?.cycle === cycle - 1 &&
+          q.armed &&
           q.team !== p.team &&
           q.hp > 0 &&
           near(q.x, q.z, 65) &&
           Math.cos(Math.atan2(p.x - q.x, p.z - q.z) - p.a) > 0.996
         ) {
-          q.hp -= 25;
+          q.hp -= 50;
           notice = "Hit · " + q.name;
           if (q.hp <= 0) {
             scores[p.team]++;
@@ -286,14 +557,27 @@ export async function POST(req: Request) {
     scores = [0, 0];
     say(`Team ${team + 1} wins · +1,000 Cum-Coins`);
     for (const [k, v] of clients)
-      if (v.p.team === team && v.p.name) {
+      if (v.p.team === team && v.p.name && v.p.armed) {
         v.m.coins += 1000;
         await save(k, v.m);
       }
   }
-  if (dirty) await save(key, m);
+  if (dirty) {
+    try {
+      await save(key, m);
+    } catch (err) {
+      clients.delete(key);
+      throw err;
+    }
+  }
   return Response.json({
     me: m,
+    projectile: c.projectile,
+    wonAt,
+    locked: [...locked],
+    admin,
+    bout,
+    admitted,
     id: p.id,
     players,
     online: clients.size,

@@ -4,7 +4,7 @@ import "@fontsource/barlow/900-italic.css";
 import "./globals.css";
 export const metadata = {
   title: "GaysHaven | Multiplayer Roleplay",
-  description: "First-person multiplayer roleplay in Susrutha Hills.",
+  description: "First-person multiplayer roleplay in Sasrutha Hils.",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

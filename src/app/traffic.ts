@@ -1,6 +1,6 @@
 import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
-import { height, type Peer } from "./shared";
+import { height, mountain, forest, type Peer } from "./shared";
 
 export function traffic(
   bots: Group[],
@@ -20,8 +20,13 @@ export function traffic(
       : g === phantom || g === elisha
         ? 9
         : g.position.x;
-    const home = g === phantom ? -519 : g === elisha ? -826 : g.position.z;
-    const low = i < 2 ? -870 : car ? -85 : -57,
+    const home =
+      g === phantom
+        ? mountain - 179
+        : g === elisha
+          ? forest - 136
+          : g.position.z;
+    const low = i < 2 ? mountain + 20 : car ? -85 : -57,
       high = i < 2 ? -150 : car ? 205 : 173;
     const cruise = car ? k * (i < 2 ? 13 : 9) : moving ? 1.3 : 0;
     const z = moving ? low + ((i * 53 + 72) % (high - low)) : home;
@@ -67,7 +72,30 @@ export function traffic(
         big ? "suv" : "car",
         park.rotation.y,
       );
-    const all = agents.map((a) => a.b);
+    const all = agents.filter(({ g }) => g.visible).map((a) => a.b);
+    for (const agent of agents) {
+      const { g, b } = agent;
+      if (g === phantom && player.z < mountain && player.z > forest) {
+        if (
+          Math.hypot(b.x - player.x, b.z - player.z) > 54 ||
+          performance.now() > (g.userData.next ?? 0)
+        ) {
+          const a = Math.random() * 6.28,
+            r = 10 + Math.random() * 28;
+          agent.lane = b.x = player.x + Math.cos(a) * r;
+          agent.home = b.z = player.z + Math.sin(a) * r;
+          g.userData.next = performance.now() + 3500 + Math.random() * 3500;
+        }
+      }
+      if (
+        g === elisha &&
+        chase &&
+        Math.hypot(b.x - player.x, b.z - player.z) > 45
+      ) {
+        b.x = player.x + 12;
+        b.z = player.z - 17;
+      }
+    }
     all.push(display);
     if (park.visible) all.push(parked);
     if (!riding) all.push(player);
@@ -78,7 +106,17 @@ export function traffic(
       b.vz = -Math.cos(p.a) * (p.speed || 0);
       return b;
     });
-    all.push(...remote);
+    for (const p of peers)
+      if (!p.drive && p.park) {
+        const b = body(p.park.x, p.park.z, p.suv ? "suv" : "car", p.park.a);
+        b.inv = 0;
+        remote.push(b);
+      }
+    all.push(
+      ...remote.filter(
+        (b) => Math.abs(b.x - player.x) < 125 && Math.abs(b.z - player.z) < 125,
+      ),
+    );
     let impact = 0;
     const steps = Math.max(1, Math.ceil(dt * 150)),
       h = dt / steps;
@@ -86,7 +124,7 @@ export function traffic(
       for (const { g, b, cruise, low, high, lane, home } of agents) {
         const hunting = g === elisha && chase;
         const targetX = hunting ? player.x : lane,
-          targetZ = hunting ? Math.min(-691, player.z) : home;
+          targetZ = hunting ? Math.min(forest - 1, player.z) : home;
         const recovery = b.vehicle ? 2.4 : 4;
         const vx = cap(
           (targetX - b.x) * (hunting ? 0.45 : 1.4),
