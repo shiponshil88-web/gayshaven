@@ -35,7 +35,7 @@ import {
   fleet,
   eventTime,
   mountain,
-  forest,
+  forest, forestCenter, northEdge, lots, insideVilla,
   State,
 } from "./shared";
 import { localWorld } from "./local";
@@ -138,6 +138,8 @@ export default function Page() {
   const [look, L] = useState(base),
     [menu, M] = useState("creator"),
     [spawn, S] = useState(0),
+    [picker, showPicker] = useState(false),
+    [dismissed, dismiss] = useState<string[]>([]),
     [target, destination] = useState(-1),
     [drop, D] = useState(false),
     [sound, A] = useState(true),
@@ -271,6 +273,11 @@ export default function Page() {
     function keys(e: KeyboardEvent) {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
+      if (k === "alt" && live.current && !ui.current) {
+        e.preventDefault();
+        document.exitPointerLock?.();
+        return;
+      }
       if (k === "escape" && ui.current) {
         close();
         return;
@@ -336,7 +343,7 @@ export default function Page() {
           ping,
           toast,
           state: () => session.current!,
-          paused: () => !!ui.current,
+          paused: () => !!ui.current || !!session.current?.players.find(p=>p.id===session.current?.id)?.resting,
           sensitivity: () => sensitivity.current,
           info: (a, b, c) => {
             H(a);
@@ -400,6 +407,15 @@ export default function Page() {
     bout = state?.bout,
     seconds =
       bout && state ? Math.max(0, Math.ceil((bout.end - state.now) / 1000)) : 0;
+  const ownedLot = state?.me.homes[0];
+  const hosting = self && !self.resting ? state?.me.homes.find(i=>insideVilla(self,i)) : undefined;
+  const invite = state?.invite;
+  const guests = state?.players.filter(p=>p.id!==state.id) || [];
+  const alerts = state?.events?.filter(e=>!dismissed.includes(e.id)) || [];
+  useEffect(()=>{
+    showPicker(false);
+    if (playing && (invite || hosting!==undefined) && document.pointerLockElement) document.exitPointerLock();
+  },[playing,invite?.id,hosting]);
   const home = !playing || menu === "creator";
   return (
     <main
@@ -554,13 +570,13 @@ export default function Page() {
                   ))}
                 </div>
               )}
-              <button className="place" onClick={() => D(!drop)}>
+              <button className="place" disabled={ownedLot!==undefined} onClick={() => D(!drop)}>
                 <MapPin />
                 <div>
                   <label>Spawn location</label>
-                  {places[spawn][0]}
+                  {ownedLot!==undefined ? `Villa ${ownedLot+1}` : places[spawn][0]}
                 </div>
-                <ChevronDown />
+                {ownedLot===undefined && <ChevronDown />}
               </button>
             </div>
           ) : (
@@ -585,7 +601,33 @@ export default function Page() {
             </span>
           </div>
           {pos && <Gps pos={pos} state={state} target={target} />}
-          <div className="dot" />
+          {(hosting!==undefined || invite || !!alerts.length) && <aside className="villaHud">
+            {document.pointerLockElement && <small>Alt · Release cursor</small>}
+            {invite && <div role="dialog" aria-label="Villa invitation">
+              <p>{invite.name} invited you to crack in Villa {invite.lot+1}</p>
+              <section>{["Accept","Decline"].map(action=><button key={action} onClick={()=>{
+                send({act:action.toLowerCase(),invitation:invite.id});
+                game.current?.lock();
+              }}>{action}</button>)}</section>
+            </div>}
+            {hosting!==undefined && <div>
+              <button aria-expanded={picker} onClick={()=>showPicker(!picker)}>Invite to crack</button>
+              {picker && (guests.length ? guests.map(q=><section key={q.id}>{q.name}
+                <button disabled={!!q.resting} onClick={()=>{
+                  send({act:"invite",lot:hosting,target:q.id}); showPicker(false);
+                }}>Invite</button></section>) : <p>No other players online</p>)}
+            </div>}
+            {alerts.map(event=><div role="status" key={event.id}>
+              <p>{event.text}</p>
+              <section><button onClick={()=>{
+                destination(places.length+event.lot);
+                dismiss(ids=>[...ids.slice(-31),event.id]);
+                game.current?.lock();
+              }}>Check it out</button>
+              <button aria-label="Dismiss" onClick={()=>dismiss(ids=>[...ids.slice(-31),event.id])}>X</button></section>
+            </div>)}
+          </aside>}
+          {!self?.resting && <div className="dot" />}
           {!document.pointerLockElement && (
             <button className="capture" onClick={() => game.current?.lock()}>
               Click to look around · Esc for menu
@@ -879,7 +921,8 @@ function Gps({
   target: number;
   expanded?: boolean;
 }) {
-  const goal = places[target],
+  const lot = target - places.length;
+  const goal: [string,number,number] = lots[lot] ? [`Villa ${lot+1}`,lots[lot][0],lots[lot][1]+7] : places[target],
     r = expanded ? 165 : 74;
   const x = pos.x,
     z = pos.z;
@@ -916,20 +959,20 @@ function Gps({
       <svg viewBox={`${x - r} ${z - r} ${2 * r} ${2 * r}`}>
         <rect
           x="-400"
-          y="-11200"
+          y={forest-380}
           width="800"
-          height={forest + 11200}
+          height={380}
           fill="#234735"
         />
         <rect
-          x="-400"
-          y={forest}
-          width="800"
-          height={mountain - forest}
+          x="-900"
+          y={northEdge}
+          width="1800"
+          height={mountain-northEdge}
           fill="#665444"
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
-          <path d="M0 -11020V-142 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-145 96H145V-185" />
+          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-106 163H106 M-790 96H680 M145 110V-185`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}

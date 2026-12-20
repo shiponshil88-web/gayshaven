@@ -77,7 +77,8 @@ function contact(a: Body, b: Body) {
 }
 export function resolve(a: Body, b: Body): number {
   const sum = a.inv + b.inv;
-  if (!sum || Math.abs(a.x - b.x) > 6 || Math.abs(a.z - b.z) > 6) return 0;
+  const reach = Math.max(6,a.w+b.w+2);
+  if (!sum || Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) return 0;
   if (!a.vehicle && b.vehicle) return resolve(b, a);
   const hit = contact(a, b);
   if (!hit) return 0;

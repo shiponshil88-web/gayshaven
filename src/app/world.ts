@@ -10,7 +10,7 @@ import {
   places,
   State,
   mountain,
-  forest,
+  inForest, northEdge, gym, fuelStation, hospital, cinemaX, suspension, onGravel,
   eventTime,
   Peer,
 } from "./shared";
@@ -156,12 +156,13 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     0.012,
     new T.DodecahedronGeometry(0.5),
   );
-  const bots = Array.from({ length: 14 }, (_, i) =>
-    i < 5
-      ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i])
+  const bots = Array.from({ length: 30 }, (_, i) =>
+    i < 21
+      ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i%5])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
   const simulate = traffic(
+    land.rocks,
     bots,
     land.residents,
     land.showcase,
@@ -269,6 +270,20 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
   spawnAt(spawn);
+  const home = lots[ui.state().me.homes[0]];
+  if (home) {
+    pos.x = home[0]; pos.z = home[1]+7;
+  }
+  let chassis: ReturnType<typeof suspension> | undefined;
+  let sleeper: T.Group | undefined;
+  let wasResting = false;
+  function lieDown(g:T.Group, p:Peer) {
+    const rest = p.resting!;
+    const [x,z] = lots[rest.lot];
+    const f = clamp((ui.state().now - rest.until + 12000)/650,0,1);
+    g.position.set(x-6+rest.side*0.74,1.07,z-1.06);
+    g.rotation.set(-PI/2*f,0,0,"YXZ");
+  }
   parked.position.set(pos.x + 3.6, height(pos.x + 3.6, pos.z), pos.z);
   Object.assign(pos.park, { x: parked.position.x, z: pos.z });
   function lock() {
@@ -410,10 +425,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   function valid(x: number, z: number) {
     const r = pos.drive ? (ui.state().me.suv ? 1.22 : 1.06) : 0.36;
     if (
-      abs(x) > 290 ||
+      abs(x) > (z < mountain || z > -145 ? 825 : 290) ||
       z > 238 ||
-      z < -11020 ||
-      (x < -14 && x > -62 && z < -148 && z > -357)
+      z < northEdge
     )
       return false;
     return !land.blocked(x, z, r);
@@ -434,7 +448,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       lastState = s;
       if (s.admitted) {
         exiting = true;
-        pos.x = -134;
+        pos.x = hospital;
         pos.z = 79;
         pos.a = 0;
         pos.drive = false;
@@ -459,10 +473,23 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         look = 0;
       }
     }
+    if (!me?.resting && sleeper) {
+      scene.remove(sleeper);
+      sleeper = undefined;
+    }
+    if (me?.resting || wasResting) {
+      if (me) {
+        pos.drive = false; pos.ride = "";
+        pos.x = me.x; pos.z = me.z; pos.a = 0;
+        resetMotion();
+        if (me.resting) lieDown(sleeper ??= person(scene,me),me);
+      }
+      wasResting = !!me?.resting;
+    }
     const activeBout = s.bout?.ids.includes(s.id);
     land.trainer.visible = !s.bout;
-    phantom.visible = pos.z < mountain && pos.z > forest;
-    elisha.visible = pos.z < forest;
+    phantom.visible = pos.z < mountain;
+    elisha.visible = inForest(pos.z);
     for (const d of land.doors) {
       const allowed =
         !s.locked?.includes(d.id) ||
@@ -493,7 +520,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       pos.a = 0;
       speed = 0;
     }
-    const paused = ui.paused() || waiting || me?.hp === 0;
+    const paused = ui.paused() || !!me?.resting || waiting || me?.hp === 0;
     if (paused) blur();
     if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
@@ -545,13 +572,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
               speed +
                 forward * dt * (speed * forward < 0 ? 23 : big ? 8.5 : 10),
               -10,
-              pos.z < -195 && pos.z > mountain && !down("shift")
-                ? 25.1
-                : big
-                  ? 44
-                  : 52,
+              big ? 44 : 52,
             );
       speed *= Math.exp(-dt * (down(" ") ? 6 : forward ? 0.07 : 0.78));
+      if (onGravel(pos.x,pos.z)) speed *= Math.exp(-dt*0.28);
       const yaw = turn * dt * clamp(speed * 0.25, -1, 1) * (big ? 1.36 : 1.64);
       const oldHeading = pos.a;
       pos.a += yaw * (down(" ") ? 1.55 : 1);
@@ -579,7 +603,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       inputZ = dt ? dz / dt : 0;
     actor.vx = inputX + slideX * drag;
     actor.vz = inputZ + slideZ * drag;
-    if (waiting && pos.drive) actor.inv = 0;
+    if (me?.resting || (waiting && pos.drive)) actor.inv = 0;
     const impact = simulate(
       actor,
       parked,
@@ -587,7 +611,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       visible,
       dt,
       valid,
-      (event || (hour >= 3 && hour < 4)) && pos.z < forest,
+      (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
       !!pos.ride,
     );
     if (!pos.ride) {
@@ -630,13 +654,18 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ui.ping(58);
     }
     const { x, z, a } = pos,
-      ground = height(x, z),
       inside = !!(pos.drive || pos.ride),
       stride = inside || pos.jump ? 0 : min(1, Math.hypot(dx, dz) * 9),
-      rise = inside
-        ? Math.atan2(height(x - sin(a), z - cos(a)) - ground, 1)
-        : 0,
       seat = pos.ride ? 0.36 : -0.36;
+    if (inside) {
+      const wheels = suspension(x,z,a,big);
+      if (!chassis || abs(chassis.y-wheels.y)>2) chassis = wheels;
+      const response = 1-Math.exp(-dt*8);
+      chassis.y += (wheels.y-chassis.y)*(1-Math.exp(-dt*14));
+      chassis.pitch += (wheels.pitch-chassis.pitch)*response;
+      chassis.roll += (wheels.roll-chassis.roll)*response;
+    } else chassis = undefined;
+    const ground = chassis?.y ?? height(x,z), rise = chassis?.pitch ?? 0, roll = chassis?.roll ?? 0;
     cam.position.set(
       x + cos(a) * (inside ? seat : sin(bob) * 0.034 * stride),
       ground +
@@ -652,17 +681,22 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     cam.rotation.set(
       pitch + rise + shake * 0.45 * cos(t * 0.074),
       a + (inside ? look : 0),
-      sin(bob) * 0.014 * stride,
+      roll + sin(bob) * 0.014 * stride,
       "YXZ",
     );
+    if (me?.resting) {
+      const [u,v] = lots[me.resting.lot];
+      cam.position.set(u-3.4,3.25,v+1.35);
+      cam.lookAt(u-6,1,v-2);
+    }
     skyBox.dome.position.copy(cam.position);
     skyBox.uniforms.day.value = day;
     skyBox.uniforms.time.value = angle;
     skyBox.stars.material.opacity = (1 - day) * 0.85;
-    skyBox.uniforms.aurora.value = event && z < forest ? 1 : 0;
+    skyBox.uniforms.aurora.value = event && inForest(z) ? 1 : 0;
     skyBox.uniforms.drift.value = t * 0.00044;
     land.illuminate(x, z);
-    cinema(abs(x - 121) < 9.8 && z > 71.12 && z < 86.95);
+    cinema(abs(x - cinemaX) < 9.8 && z > 71.12 && z < 86.95);
     fog.density = phantom.visible ? 0.009 : 0.0035;
     fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
     sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46);
@@ -789,7 +823,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         new T.Vector3(p.x, height(p.x, p.z) + (p.jump || 0), p.z),
         min(1, dt * 10),
       );
-      v.g.rotation.y = p.a + (p.drive ? 0 : PI - (p.yaw || 0));
+      const slope = p.drive ? suspension(p.x,p.z,p.a,!!p.suv) : undefined;
+      v.g.rotation.set(slope?.pitch || 0, p.a + (p.drive ? 0 : PI - (p.yaw || 0)),slope?.roll || 0,"YXZ");
+      if (p.resting) lieDown(v.g,p);
       if (!p.drive) {
         head(v.g, p);
         const arm = v.g.children[2];
@@ -803,7 +839,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     let hint = "",
       zone =
-        z < forest
+        inForest(z)
           ? "Poop Elisha Forest"
           : z < mountain
             ? "The Mountains"
@@ -811,9 +847,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
               ? "Highway"
               : z < -60 && z > -91 && x < 120
                 ? "Green Hill"
-                : x < -100 && z < 80
+                : x < -100 && x > -125 && z < 80
                   ? "Bonnie’s Puh"
-                  : x > 130
+                  : x > 130 && x < 155
                     ? "Drag Strip"
                     : z > 110
                       ? "Qasim Avenue"
@@ -841,20 +877,20 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         interact = () => ui.open("dealer");
       }
     }
-    if (near(47, 85, 12)) {
+    if (near(fuelStation, 85, 12)) {
       if (s.me.car) prompt("Shuhaib · Fill tank · 20 CC", "fuel");
       else hint = "Buy a car first";
     }
     if (near(10, 163)) prompt("Eat · 5 CC", "food");
-    if (near(91, 84)) prompt("Train MMA · " + s.me.xp + " XP", "train");
-    if (near(104, 72, 4)) {
+    if (near(gym-5, 84)) prompt("Train MMA · " + s.me.xp + " XP", "train");
+    if (near(gym+8, 72, 4)) {
       hint = "E  ·  Set Coach Siraj photo";
       interact = () => ui.open("coach");
     }
     lockId = undefined;
-    if (!inside && z < mountain)
+    if (!inside && (z < mountain || inForest(z)))
       prompt(
-        event && z < forest
+        event && inForest(z)
           ? "Join Saturday aurora camp"
           : "Set up tent & campfire",
         "camp",
@@ -889,7 +925,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (activeBout) {
       ring = 4;
       hint = s.bout?.result || "Click to punch · Face your opponent";
-    } else if (abs(x - 96) < 4.5 && abs(z - 73) < 4.5 && !inside) {
+    } else if (abs(x - gym) < 4.5 && abs(z - 73) < 4.5 && !inside) {
       if (!ring || ring === 4) {
         ring = 1;
         hits = 0;
@@ -941,10 +977,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if ((s.winner || now - raceTime >= 45000) && near(145, 94, 11))
         prompt("New drag race", "race");
     }
-    phantom.visible = z < mountain && z > forest;
+    phantom.visible = z < mountain;
 
     phantom.lookAt(x, phantom.position.y, z);
-    elisha.visible = z < forest;
+    elisha.visible = inForest(z);
     poop.visible = false;
     dirt.visible = t < splat;
     if (elisha.visible) {
@@ -998,22 +1034,23 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       hint = pos.ride
         ? "Passenger · V to exit"
         : `${Math.round(abs(speed) * 3.6)} km/h · Fuel ${Math.ceil(s.me.fuel / 72)}% · V to exit`;
+    if (me?.resting) hint = `Resting · Villa ${me.resting.lot+1}`;
     const clock = `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.floor(hour * 60) % 60).padStart(2, "0")}`;
     if (previous !== hint + zone + clock) {
       previous = hint + zone + clock;
       ui.info(hint, zone, clock);
     }
-    held.visible = hasPick && x < -100 && z < 82 && !inside;
+    held.visible = hasPick && x < -100 && x > -125 && z < 82 && !inside;
     held.rotation.x = -max(0, 1 - (t - flash) / 320);
     fist.visible = ring === 1 || ring === 4;
     fist.position.z = -0.32 - max(0, 1 - (t - flash) / 280) * 0.36;
     barrel.visible = gun.visible =
-      !!me?.armed && !inside && !ring && !held.visible;
+      !!me?.armed && !me.resting && !inside && !ring && !held.visible;
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
     cab.g.visible = inside;
     if (inside) {
       cab.g.position.set(x, ground + eye, z);
-      cab.g.rotation.set(rise, a, 0, "YXZ");
+      cab.g.rotation.set(rise, a, roll, "YXZ");
       cab.draw(driver?.speed ?? speed, turn, !!pos.ride, big);
     }
     renderer.render(scene, cam);

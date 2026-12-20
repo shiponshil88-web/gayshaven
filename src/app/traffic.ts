@@ -3,16 +3,19 @@ import { body, resolve, type Body } from "./physics";
 import { height, mountain, forest, type Peer } from "./shared";
 
 export function traffic(
+  rocks: number[][],
   bots: Group[],
   residents: Group[],
   showcase: Group,
   phantom: Group,
   elisha: Group,
 ) {
+  const obstacles = rocks.map(([x,z,r]) => ({...body(x,z,"walk"),w:r,d:r,inv:0}));
+  const highwayCars = 18;
   const agents = bots.concat(residents, phantom, elisha).map((g, i) => {
     const k = i % 2 ? 1 : -1,
       moving = i < bots.length,
-      car = i < 5;
+      car = i < highwayCars+3;
     const lane = moving
       ? car
         ? -k * 2.55
@@ -26,10 +29,10 @@ export function traffic(
         : g === elisha
           ? forest - 136
           : g.position.z;
-    const low = i < 2 ? mountain + 20 : car ? -85 : -57,
-      high = i < 2 ? -150 : car ? 205 : 173;
-    const cruise = car ? k * (i < 2 ? 13 : 9) : moving ? 1.3 : 0;
-    const z = moving ? low + ((i * 53 + 72) % (high - low)) : home;
+    const low = i < highwayCars ? mountain + 20 : car ? -85 : -57,
+      high = i < highwayCars ? -150 : car ? 205 : 173;
+    const cruise = car ? k * (i < highwayCars ? 21 + i%5 : 9) : moving ? 1.3 : 0;
+    const z = i < highwayCars ? high - (i+0.5)*(high-low)/highwayCars : moving ? low + ((i * 53 + 72) % (high - low)) : home;
     const b = body(lane, z, car ? "car" : "walk", car && k === 1 ? Math.PI : 0);
     b.vz = cruise;
     return {
@@ -75,7 +78,7 @@ export function traffic(
     const all = agents.filter(({ g }) => g.visible).map((a) => a.b);
     for (const agent of agents) {
       const { g, b } = agent;
-      if (g === phantom && player.z < mountain && player.z > forest) {
+      if (g === phantom && player.z < mountain) {
         if (
           Math.hypot(b.x - player.x, b.z - player.z) > 54 ||
           performance.now() > (g.userData.next ?? 0)
@@ -117,6 +120,9 @@ export function traffic(
         (b) => Math.abs(b.x - player.x) < 125 && Math.abs(b.z - player.z) < 125,
       ),
     );
+    const contacts = all.filter(b => b.inv && b.z < mountain+16).map(b => ({
+      b, nearby: obstacles.filter(r=>Math.abs(r.x-b.x)<16 && Math.abs(r.z-b.z)<16)
+    }));
     let impact = 0;
     const steps = Math.max(1, Math.ceil(dt * 150)),
       h = dt / steps;
@@ -161,6 +167,10 @@ export function traffic(
           impact = Math.max(impact, Math.abs(b.vz));
           b.vz *= -0.18;
         }
+      }
+      for (const {b, nearby} of contacts) for (const r of nearby) {
+        const hit = resolve(b,r);
+        if (b===player) impact = Math.max(impact,hit);
       }
       for (let pass = 0; pass < 3; pass++)
         for (let i = 0; i < all.length; i++)

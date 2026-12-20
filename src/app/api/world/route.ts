@@ -10,12 +10,15 @@ import {
   ThrowTarget,
   Bout,
   eventTime,
-  forest,
+  inForest, gym, hospital, fuelStation, insideVilla, Invitation, VillaEvent,
   mountain,
 } from "../../shared";
 
 type Client = {
   p: Peer;
+  live?: boolean;
+  invite?: Invitation;
+  lastInvite?: number;
   m: Account;
   last: number;
   work: number;
@@ -28,6 +31,7 @@ type Client = {
 };
 const clients = new Map<string, Client>(),
   homes = new Map<number, string>();
+let events: VillaEvent[] = [];
 const locked = new Set<number>();
 let bout: Bout | undefined,
   wonAt = 0;
@@ -48,8 +52,16 @@ async function init() {
   await db.execute(
     sql`alter table villas add column if not exists locked boolean not null default false`,
   );
-  for (const v of await db.select().from(villas)) {
-    if (v.id >= 0) homes.set(v.id, v.owner);
+  await db.execute(sql`alter table villas
+    add column if not exists villa_number integer generated always as (case when id >= 0 then id + 1 end) stored unique,
+    add column if not exists owner_id text generated always as (owner) stored`);
+  await refreshVillas();
+}
+async function refreshVillas() {
+  const rows = await db.select().from(villas);
+  locked.clear();
+  for (const v of rows) {
+    if (v.villaNumber && v.ownerId) homes.set(v.villaNumber-1, v.ownerId);
     if (v.locked) locked.add(v.id);
   }
 }
@@ -121,9 +133,10 @@ async function tick(b: Record<string, any>) {
       m.fuel = 7200;
       await save(key, m);
     }
+    await refreshVillas();
     m.homes = Array.from(homes)
       .filter((v) => v[1] === key)
-      .map((v) => v[0]);
+      .map((v) => v[0]).sort((a,b)=>a-b);
     c = {
       p: {
         ...m.look,
@@ -176,8 +189,17 @@ async function tick(b: Record<string, any>) {
     dirty = true;
   }
   if (b.resume && !p.name && m.look.name) Object.assign(p, m.look);
-  const players = all.map((v) => v.p).filter((v) => v.name);
-  if (p.name && [b.x, b.z, b.a].every(Number.isFinite)) {
+  c.live = !!b.resume;
+  const players = all.filter(v=>v.live && v.p.name).map(v=>v.p);
+  events = events.filter(e=>e.until>now);
+  const waking = p.resting && now >= p.resting.until;
+  if (waking && p.resting) {
+    const [x,z] = lots[p.resting.lot];
+    p.x = x-2; p.z = z + p.resting.side; p.a = 0;
+    delete p.resting;
+  }
+  if (p.resting || waking) b.act = undefined;
+  if (!p.resting && !waking && p.name && [b.x, b.z, b.a].every(Number.isFinite)) {
     p.x = b.x;
     p.z = b.z;
     p.a = b.a;
@@ -250,7 +272,7 @@ async function tick(b: Record<string, any>) {
     (q) =>
       !q.drive &&
       !q.ride &&
-      Math.abs(q.x - 96) < 4.5 &&
+      Math.abs(q.x - gym) < 4.5 &&
       Math.abs(q.z - 73) < 4.5 &&
       q.hp > 0,
   );
@@ -309,10 +331,10 @@ async function tick(b: Record<string, any>) {
       }
     }
   }
-  if (act === "camp" && p.name && !p.drive && !p.ride && p.z < mountain) {
+  if (act === "camp" && p.name && !p.drive && !p.ride && (p.z < mountain || inForest(p.z))) {
     p.camp = { x: p.x, z: p.z };
     notice = "Camp set up";
-    if (p.z < forest && camping) {
+    if (inForest(p.z) && camping) {
       if (m.event?.cycle !== cycle) m.event = { cycle, hits: 0, camped: true };
       m.event.camped = true;
       dirty = true;
@@ -323,7 +345,7 @@ async function tick(b: Record<string, any>) {
   if (
     camping &&
     p.name &&
-    p.z < forest &&
+    inForest(p.z) &&
     !(m.event?.cycle === cycle && m.event.hits >= 5)
   ) {
     if (c.projectile && now >= c.projectile.at + 1200) {
@@ -346,16 +368,57 @@ async function tick(b: Record<string, any>) {
     }
   } else c.projectile = undefined;
   if (m.event?.hospital) {
-    if (near(-134, 79, 9)) {
+    if (near(hospital, 79, 9)) {
       m.event.hospital = false;
       dirty = true;
     } else {
       admitted = true;
       p.drive = false;
       p.ride = "";
-      p.x = -134;
+      p.x = hospital;
       p.z = 79;
       notice = "Five hits · Hospitalized with Jayden and Junaid · No weapons";
+    }
+  }
+  function canHost(host: Client, lot: number) {
+    return host.live && host.p.name && !host.p.resting && host.m.homes.includes(lot) && insideVilla(host.p,lot);
+  }
+  // Invitations are private to the recipient; only public session IDs leave the server.
+  for (const guest of all) {
+    const inv = guest.invite;
+    if (!inv) continue;
+    const host = all.find(v=>v.p.id===inv.host);
+    if (inv.expires<=now || !host || !canHost(host,inv.lot) || guest.p.resting || !guest.live) delete guest.invite;
+  }
+  if (act === "invite" && canHost(c,b.lot) && homes.get(b.lot)===key) {
+    const guest = all.find(v=>v.p.id===b.target && v.live && v.p.name && v!==c);
+    if (!guest || guest.invite || guest.p.resting || !guest.p.hp) notice = "Player unavailable";
+    else if (now-(c.lastInvite || 0)<1000) notice = "Please wait before inviting again";
+    else {
+      guest.invite = {id:crypto.randomUUID(), host:p.id, name:p.name, lot:b.lot, expires:now+30000};
+      c.lastInvite = now;
+      notice = `Invite sent to ${guest.p.name}`;
+    }
+  }
+  if (act === "accept" || act === "decline") {
+    const inv = c.invite;
+    if (!inv || inv.id!==b.invitation) notice = "Invite expired";
+    else {
+      delete c.invite;
+      const host = all.find(v=>v.p.id===inv.host);
+      if (act === "accept" && host && canHost(host,inv.lot) && p.hp && !admitted) {
+        const lot = inv.lot, [x,z] = lots[lot], until = now+12000;
+        for (const member of [host,c]) {
+          const side = member===host ? -1 : 1;
+          const q = member.p;
+          for(const rider of players) if(rider.ride===q.id) rider.ride="";
+          racers = racers.filter(id=>id!==q.id);
+          Object.assign(q,{x:x-6+side*0.74,z:z-2,a:0,pitch:0,yaw:0,drive:false,ride:"",speed:0,jump:0,resting:{lot,side,until}});
+          delete member.invite;
+          delete member.projectile;
+        }
+        events.push({id:inv.id,lot,until:now+20000,text:`${host.p.name} and ${p.name} are cracking in Villa ${lot+1}`});
+      }
     }
   }
   if (act === "lock" && p.name && Number.isInteger(b.lot)) {
@@ -422,7 +485,7 @@ async function tick(b: Record<string, any>) {
       c.work = now;
       dirty = true;
     }
-    if (act === "train" && near(91, 84) && now - c.work > 450) {
+    if (act === "train" && near(gym-5, 84) && now - c.work > 450) {
       m.xp++;
       c.work = now;
       notice = `MMA training · ${m.xp} XP`;
@@ -431,7 +494,7 @@ async function tick(b: Record<string, any>) {
     const cost =
       act === "car" && near(-57, 80, 22) && !m.car
         ? 200
-        : act === "fuel" && near(47, 85, 13) && m.car
+        : act === "fuel" && near(fuelStation, 85, 13) && m.car
           ? 20
           : act === "food" && near(10, 163)
             ? 5
@@ -474,6 +537,7 @@ async function tick(b: Record<string, any>) {
             return next;
           });
           ok = !!updated;
+          if (!updated) await refreshVillas();
           if (updated) {
             Object.assign(m, updated);
             homes.set(b.lot, key);
@@ -580,7 +644,9 @@ async function tick(b: Record<string, any>) {
     admitted,
     id: p.id,
     players,
-    online: clients.size,
+    online: players.length,
+    invite: c.invite,
+    events,
     chat,
     now,
     owned: [...homes.keys()],

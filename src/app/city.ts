@@ -8,7 +8,7 @@ import {
   Look,
   base,
   mountain,
-  forest,
+  forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation,
 } from "./shared";
 export type Parent = T.Object3D;
 const cube = new T.BoxGeometry(),
@@ -312,12 +312,12 @@ export function city(scene: T.Scene) {
     dirt = grain("#806349");
   green.map!.repeat.set(110, 64);
   dirt.map!.repeat.set(100, 82);
-  for (let top = 365; top > -11195; top -= 500) {
+  for (let top = 365; top > northEdge; top -= 500) {
     const rugged = top <= -10135;
     const terrain = new T.PlaneGeometry(
-      900,
+      1800,
       500,
-      rugged ? 360 : 180,
+      rugged ? 720 : 360,
       rugged ? 250 : 100,
     );
     terrain.rotateX(-Math.PI / 2);
@@ -326,7 +326,7 @@ export function city(scene: T.Scene) {
     for (let i = 0; i < a.count; i++)
       a.setY(i, height(a.getX(i), a.getZ(i)) - 0.03);
     terrain.computeVertexNormals();
-    scene.add(new T.Mesh(terrain, top === -10135 ? dirt : green));
+    scene.add(new T.Mesh(terrain, green));
   }
   const glow = texture(128, 128, (c) => {
       const grad = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -424,9 +424,9 @@ export function city(scene: T.Scene) {
     const len = Math.min(300, top - mountain);
     road(0, top - len / 2, len, true, false);
   }
-  const trail = new T.PlaneGeometry(10, 740, 12, 740);
+  const trail = new T.PlaneGeometry(10, 2000, 12, 2000);
   trail.rotateX(-Math.PI / 2);
-  trail.translate(0, 0, mountain - 370);
+  trail.translate(0, 0, mountain - 1000);
   const gravel = grain("#b19d7b");
   gravel.map!.repeat.set(3, 210);
   gravel.vertexColors = true;
@@ -455,12 +455,17 @@ export function city(scene: T.Scene) {
     for (let j = -90; j <= 90; j += 30) if (j) lamp(j, z + 5.5);
   }
   for (const x of [-96, 96]) road(x, 23, 166, true);
-  road(3, 96, 296);
+  road(-55, 96, 1470);
+  b(dirt,30,0.02,forestCenter,50,0.06,6);
+  street("← Hospital · Fuel · Dealership", -12, 89, 8);
+  street("Gym · Cinema →", 12, 89, 7);
+  street("Poop Elisha Forest · 5,000 m", 8, 56, 8);
+  street("Poop Elisha Forest · 1,000 m", 9, forestCenter+1000, 8);
   road(0, 163, 212);
   for (const x of [-95, -48, 48, 95]) road(x, 160, 110, true);
   for (const z of [-50, -28, -4, 20, 44, 69, 87, 105, 155, 171])
     for (let i = -4; i <= 4; i++) b("#f6f4ee", i, 0.124, z, 0.58, 0.026, 3.2);
-  for (const x of [-134, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, 121])
+  for (const x of [hospital, fuelStation, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym, cinemaX])
     for (let i = -4; i <= 4; i++)
       b("#f6f4ee", x, 0.124, 96 + i, 3.1, 0.026, 0.58);
   for (let z = -10318; z < 205; z += 32)
@@ -471,7 +476,7 @@ export function city(scene: T.Scene) {
           z < -145 &&
           z % 128 !== -94 &&
           Math.abs(z + 10505) > 26 &&
-          Math.abs(z + 10818) > 24
+          Math.abs(z - forestCenter) > 24
         ) {
           b("#a8a9b3", s * 5.55, 0.77, z, 0.17, 0.28, 32);
           for (let j = -15; j < 16; j += 5)
@@ -589,7 +594,7 @@ export function city(scene: T.Scene) {
   street("Green Hill", 8, -75);
   street("Green Hill", -8, -75);
   house(-57, 78, 35, 6, 19, "Jidan Uddin • Dealership");
-  house(47, 79, 21, 5, 13, "Shuhaib • Fuel");
+  house(fuelStation, 79, 21, 5, 13, "Shuhaib • Fuel");
   house(16, 152, 14, 5, 9, "Food • 5 CC");
   function desk(x: number, z: number, name: string, shirt: number) {
     b("#654633", x, 0.51, z, 4, 1, 1);
@@ -608,8 +613,8 @@ export function city(scene: T.Scene) {
     sign(g, name, 0, 2.11, 0, 2);
   }
   desk(-57, 72, "Jidan", 2);
-  desk(47, 76, "Shuhaib", 1);
-  for (const x of [40, 54])
+  desk(fuelStation, 76, "Shuhaib", 1);
+  for (const x of [fuelStation-7, fuelStation+7])
     for (let i = 0; i < 4; i++) {
       b("#75593d", x, 0.45 + i * 0.65, 79, 3, 0.13, 1);
       for (let j = -2; j <= 2; j++)
@@ -635,12 +640,12 @@ export function city(scene: T.Scene) {
     g.rotation.y = a;
     block(x, z, 3.6, 4.4);
   }
-  house(-134, 79, 19, 6, 16, "Hospital", "#eceff5");
-  desk(-139, 77, "Jayden", 2);
+  house(hospital, 79, 19, 6, 16, "Hospital", "#eceff5");
+  desk(hospital-5, 77, "Jayden", 2);
   const doctor = resident(4);
-  doctor.position.set(-130, 0, 78);
+  doctor.position.set(hospital+4, 0, 78);
   sign(doctor, "Junaid", 0, 2.1, 0, 2);
-  for (const x of [-135, -131, -127]) {
+  for (const x of [hospital-1, hospital+3, hospital+7]) {
     b("#a9bac1", x, 0.4, 74, 2, 0.8, 4);
     b("#eefaff", x, 0.9, 74, 2, 0.26, 4);
     b("#83cdd6", x, 1.06, 74.6, 2, 0.12, 2.8);
@@ -650,31 +655,31 @@ export function city(scene: T.Scene) {
   for (const k of [1, -1])
     b(
       "!#e52c4a",
-      -134,
+      hospital,
       4.3,
       87.16,
       k === 1 ? 2 : 0.55,
       k === 1 ? 0.55 : 2,
       0.15,
     );
-  house(121, 79, 20, 7, 16, "Cinema", "#453948");
+  house(cinemaX, 79, 20, 7, 16, "Cinema", "#453948");
   for (const z of [76, 79, 82])
-    for (const x of [115, 117, 125, 127]) {
+    for (const x of [cinemaX-6, cinemaX-4, cinemaX+4, cinemaX+6]) {
       b("#a12b38", x, 0.42, z, 1.55, 0.84, 1.52);
       b("#782233", x, 1, z + 0.73, 1.55, 1.6, 0.22);
       block(x, z, 1.55, 1.6);
     }
   const screen = new T.MeshBasicMaterial({ color: 0xffffff });
-  box(scene, screen, 121, 3.51, 71.3, 10.8, 6.07, 0.1);
+  box(scene, screen, cinemaX, 3.51, 71.3, 10.8, 6.07, 0.1);
   // A single indoor fixture follows the active interior, avoiding five global lights per fragment.
   const bulb = new T.PointLight(0xffffff, 0, 19);
   scene.add(bulb);
   const fixtures = [
-    [-134, 80, 0xe1faff],
-    [96, 73, 0xffefe1],
-    [96, 84, 0xa6cfff],
+    [hospital, 80, 0xe1faff],
+    [gym, 73, 0xffefe1],
+    [gym, 84, 0xa6cfff],
     [-57, 79, 0xfff4df],
-    [47, 80, 0xfff4df],
+    [fuelStation, 80, 0xfff4df],
   ];
   function illuminate(x: number, z: number) {
     let nearest = 28;
@@ -688,7 +693,7 @@ export function city(scene: T.Scene) {
     }
     bulb.intensity = Math.min(1, (28 - nearest) / 9) * 62;
   }
-  for (const x of [42, 52]) b("#dd4039", x, 1, 89, 1, 2, 1);
+  for (const x of [fuelStation-5, fuelStation+5]) b("#dd4039", x, 1, 89, 1, 2, 1);
   for (const x of [-76, -25, 25, 76])
     for (const z of [122, 142, 183, 206]) {
       const h = 30 + rand() * 76;
@@ -711,16 +716,16 @@ export function city(scene: T.Scene) {
     b(c, x, h / 2, z, w, h, d);
     block(x, z, w, d);
   }
-  wall(96, 66, 25, 1);
-  wall(84, 78, 1, 24);
-  wall(108, 78, 1, 24);
-  wall(88, 90, 8, 1);
-  wall(104, 90, 8, 1);
-  b("#25242c", 96, 6, 78, 25, 0.3, 25);
-  b("#424251", 96, 0.05, 78, 24, 0.1, 24);
-  street("Siraj Gym / UFC", 89, 91, 6);
-  for (const x of [87, 105]) {
-    b(x === 87 ? "!#ff4c51" : "!#62bbff", x, 5.5, 78, 0.28, 0.12, 19);
+  wall(gym, 66, 25, 1);
+  wall(gym-12, 78, 1, 24);
+  wall(gym+12, 78, 1, 24);
+  wall(gym-8, 90, 8, 1);
+  wall(gym+8, 90, 8, 1);
+  b("#25242c", gym, 6, 78, 25, 0.3, 25);
+  b("#424251", gym, 0.05, 78, 24, 0.1, 24);
+  street("Siraj Gym / UFC", gym-7, 91, 6);
+  for (const x of [gym-9, gym+9]) {
+    b(x === gym-9 ? "!#ff4c51" : "!#62bbff", x, 5.5, 78, 0.28, 0.12, 19);
     b("#434456", x, 1, 85, 4, 0.2, 1);
     for (let j = -1; j <= 1; j++) {
       b("#b4b9c2", x + j * 1.2, 1.32, 85, 0.8, 0.1, 0.1);
@@ -728,24 +733,24 @@ export function city(scene: T.Scene) {
         b("#191924", x + j * 1.2 + s * 0.32, 1.32, 85, 0.17, 0.5, 0.5);
     }
   }
-  label("Train • E", 90, 3, 80, 4);
-  for (const x of [88, 91]) {
+  label("Train • E", gym-6, 3, 80, 4);
+  for (const x of [gym-8, gym-5]) {
     b("#b93b31", x, 1.6, 80, 1, 2.3, 1, cyl);
     b("#17171a", x, 4, 80, 0.1, 4, 0.1);
   }
-  b("#4395bd", 96, 0.15, 73, 9, 0.2, 9);
+  b("#4395bd", gym, 0.15, 73, 9, 0.2, 9);
   for (const s of [-1, 1]) {
     for (const t of [-1, 1])
-      b("#fcfafa", 96 + s * 4.5, 1, 73 + t * 4.5, 0.17, 2, 0.17);
+      b("#fcfafa", gym + s * 4.5, 1, 73 + t * 4.5, 0.17, 2, 0.17);
     for (const y of [0.6, 1, 1.4]) {
-      b("#ee4738", 96 + s * 4.5, y, 73, 0.06, 0.05, 9);
-      b("#eeeefa", 96, y, 73 + s * 4.5, 9, 0.05, 0.06);
+      b("#ee4738", gym + s * 4.5, y, 73, 0.06, 0.05, 9);
+      b("#eeeefa", gym, y, 73 + s * 4.5, 9, 0.05, 0.06);
     }
   }
   const trainer = resident(3);
-  trainer.position.set(96, 0.24, 71);
-  label("Coach Siraj", 104, 1, 70, 3);
-  const frame = box(scene, "#b6ae95", 104, 2.6, 70, 2.1, 2.3, 0.1);
+  trainer.position.set(gym, 0.24, 71);
+  label("Coach Siraj", gym+8, 1, 70, 3);
+  const frame = box(scene, "#b6ae95", gym+8, 2.6, 70, 2.1, 2.3, 0.1);
   function photo() {
     if (localStorage.ghPhoto) {
       const map = new T.TextureLoader().load(localStorage.ghPhoto);
@@ -844,7 +849,7 @@ export function city(scene: T.Scene) {
   for (let j = 0; j < 850; j++) {
     const z = rand() * 1160 - 945,
       x = (rand() - 0.5) * 620;
-    if (Math.abs(x) < (z < -137 ? 12 : 168) || Math.abs(z + 10818) < 6)
+    if (Math.abs(x) < (z < -137 ? 12 : 168) || (z > 63 && z < 106))
       continue;
     tree(x, z);
   }
@@ -852,13 +857,13 @@ export function city(scene: T.Scene) {
     for (const x of [-65, -36, 36, 65]) tree(x, 24 * j - 48);
   for (let j = 0; j < 3600; j++) {
     const x = (rand() - 0.5) * 590,
-      z = -965 - rand() * 10110;
-    if (Math.abs(x) > 12) tree(x, z);
+      z = -965 - rand() * 9300;
+    if (Math.abs(x) > 12 && Math.abs(z-forestCenter)>20) tree(x, z);
   }
   for (let j = 0; j < 3600; j++) {
     const x = (rand() - 0.5) * 580,
       z = forest - rand() * 380;
-    if (Math.abs(x) < 6 || (x > 14 && x < 55 && Math.abs(z + 10820) < 14))
+    if (Math.abs(x) < 6 || (x > 5 && x < 58 && Math.abs(z - forestCenter) < 14))
       continue;
     tree(x, z);
     b(
@@ -872,22 +877,21 @@ export function city(scene: T.Scene) {
       rock,
     );
   }
-  for (let j = 0; j < 700; j++) {
-    const x = (j % 2 ? 1 : -1) * (9 + rand() * 225),
-      z = mountain - rand() * 340;
-    b(
-      j % 3 ? stone : dirt,
-      x,
-      0,
-      z,
-      rand() * 11 + 1,
-      rand() * 16 + 1,
-      rand() * 10 + 1,
-      rock,
-    );
+  const rocks: number[][] = [];
+  for (let j = 0; j < 6400; j++) {
+    const x = (j%8 < 4 ? 1 : -1)*(14+rand()*800), z = mountain-rand()*2000;
+    if (j%4 === 0) {
+      const w = 2+rand()*9, d = 2+rand()*8;
+      b(j%3 ? stone : dirt,x,0,z,w,2+rand()*10,d,rock);
+      rocks.push([x,z,0.55*Math.max(w,d)]);
+    } else {
+      if (j%3 === 0) tree(x,z);
+      b(j%2 ? "#385935" : "#57723c",x,0.25,z,2,0.5+rand(),1.8,rock);
+      for(let k=1;k<=3;k++) b("#658344",x+k,0.16,z,0.35,0.5+rand()*0.35,0.3,cone);
+    }
   }
   for (let j = 0; j < 480; j++) {
-    const z = mountain - rand() * 720;
+    const z = mountain - rand() * 2000;
     b(
       j % 2 ? dirt : stone,
       (rand() - 0.5) * 9,
@@ -899,27 +903,19 @@ export function city(scene: T.Scene) {
       rock,
     );
   }
-  for (let i = 0; i < 410; i++) {
-    const z = -1060 - Math.floor(i / 2) * 49,
-      h = 100 + rand() * 190;
-    b(stone, i % 2 ? -345 : 345, h * 0.36, z, 145 + rand() * 120, h, 175, cone);
+  // Background peaks remain outside the playable highway corridor.
+  for (let i=0;i<416;i++) {
+    const z = -150-Math.floor(i/2)*49, h=55+rand()*88;
+    b(stone,i%2 ? -452 : 452,h*0.36,z,250+rand()*60,h,245,cone);
   }
-  for (let i = 0; i < 110; i++) {
-    const x = i < 55 ? -345 : 345,
-      z = (i % 55) * 25 - 1020,
-      h = 70 + rand() * 158;
-    b(stone, x, h * 0.36, z, rand() * 170 + 120, h, 175, cone);
-    if (i < 17) b(stone, -38, 7, -155 - i * 12, 48, 32 + rand() * 20, 36, rock);
-  }
-  for (let i = -6; i <= 6; i++)
-    b(stone, i * 55, 38, -11095, 176, 130 + rand() * 160, 180, cone);
+  for (let i=-10;i<=10;i++) b(stone,i*85,38,northEdge-125,230,95+rand()*65,200,cone);
   street("The Mountains", 8, -10505);
-  street("Poop Elisha Forest", 9, -10818, 7);
+  street("Poop Elisha Forest", 9, forestCenter+5, 7);
   for (let j = 0; j < 4; j++) {
-    b("#e87d2e", 26 + j * 7, 1, -10825, 5, 4, 5, cone);
-    b("#393538", 24 + j * 7, 1, -10822, 1.3, 1, 1);
+    b("#e87d2e", 26 + j * 7, 1, forestCenter-7, 5, 4, 5, cone);
+    b("#393538", 24 + j * 7, 1, forestCenter-4, 1.3, 1, 1);
   }
-  b("!#ff952a", 22, 0.6, -10818, 1, 1.8, 1, cone);
+  b("!#ff952a", 22, 0.6, forestCenter-6, 1, 1.8, 1, cone);
   const batches = new Map<string, T.Mesh[]>();
   for (const m of fixed.children as T.Mesh[]) {
     const k =
@@ -962,6 +958,7 @@ export function city(scene: T.Scene) {
     return false;
   }
   return {
+    rocks,
     illuminate,
     blocked,
     doors,

@@ -769,3 +769,33 @@ summary,
 .dealer .vehicleChoice {
   min-height: 64px;
 }
+.villaHud {
+  position:absolute;
+  top:13%;
+  right:2%;
+  width:min(285px,90vw);
+  max-height:48vh;
+  overflow:auto;
+  pointer-events:auto;
+  font-size:14px;
+  overflow-wrap:anywhere;
+}
+.villaHud > div,.villaHud small {
+  display:block;
+  background:#0b0c11ba;
+  backdrop-filter:blur(16px);
+  border:1px solid #ffffff26;
+  border-radius:11px;
+  padding:12px;
+  margin-bottom:8px;
+}
+.villaHud section {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  margin-top:8px;
+}
+.villaHud button {padding:0 14px;height:36px;flex-shrink:0}
+.villaHud button:first-child {color:var(--lime)}
+.villaHud button:hover {background:#ffffff26}

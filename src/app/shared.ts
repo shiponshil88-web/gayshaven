@@ -32,6 +32,10 @@ export const colors = [
 ];
 export const base = { name: "", body: 0, skin: 2, hair: 0, shirt: 0 };
 export type Look = typeof base;
+export const forestCenter = 56 - 5000, forest = forestCenter + 128;
+export const inForest = (z: number) => z <= forest && z >= forest - 380;
+export const mountain = -10340, northEdge = mountain - 2000;
+export const gym = 300, fuelStation = -410, hospital = -760, cinemaX = 650;
 export const places: [string, number, number][] = [
   ["Sasrutha Hils", 0, 56],
   ["Palace", 0, -94],
@@ -39,20 +43,27 @@ export const places: [string, number, number][] = [
   ["Bonnie’s Puh", -113, 76],
   ["Qasim Avenue", 0, 163],
   ["Car Dealership", -57, 91],
-  ["Fuel Station", 47, 91],
-  ["Siraj Gym", 96, 91],
+  ["Fuel Station", fuelStation, 91],
+  ["Siraj Gym", gym, 91],
   ["Drag Strip", 145, 94],
   ["The Mountains", 0, -10505],
-  ["Poop Elisha Forest", 0, -10818],
-  ["Hospital", -134, 91],
-  ["Cinema", 121, 91],
+  ["Poop Elisha Forest", 0, forestCenter],
+  ["Hospital", hospital, 91],
+  ["Cinema", cinemaX, 91],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
   Math.floor(i / 6) * 24 - 48,
 ]);
-export const mountain = -10340,
-  forest = -10690;
+export function insideVilla(p: Peer, lot: number) {
+  const site = lots[lot];
+  return !!site && !p.drive && !p.ride && p.hp > 0 && Math.abs(p.x-site[0]) < 9.3 && Math.abs(p.z-site[1]) < 4.9;
+}
+export type Invitation = { id: string; host: string; name: string; lot: number; expires: number };
+export type VillaEvent = { id: string; lot: number; text: string; until: number };
+export function onGravel(x: number,z: number) {
+  return (z < mountain && Math.abs(x) <= 5) || (x >= 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
+}
 export const fleet = [
   "Street sedan",
   "Sprint GT",
@@ -84,19 +95,20 @@ export function height(x: number, z: number) {
     Math.min(9, Math.max(0, (-z - 60) * 0.3)) *
     Math.max(edge, Math.min(1, Math.max(0, (-z - 185) / 10)));
   if (z >= mountain) return hill;
-  const fade = Math.min(1, (mountain - z) / 60),
-    rugged = Math.max(0, Math.min(1, (z - forest) / 55));
-  return (
-    hill +
-    fade *
-      (0.09 * Math.sin(z * 1.1) +
-        0.05 * Math.sin(x * 1.7 + z * 0.64) +
-        Math.min(1, Math.max(0, (Math.abs(x) - 6) / 50)) *
-          (2 + 35 * rugged) *
-          (1 + Math.sin(x * 0.052) * Math.sin(z * 0.06)))
-  );
+  const fade = Math.min(1, (mountain-z)/350);
+  const side = Math.max(0, Math.abs(x)-7);
+  const ridge = (1-Math.exp(-side/260)) * (104 + 22*Math.sin(z/90) + 16*Math.cos(x/73+z/140));
+  return hill + fade * (ridge + 0.032*Math.sin(z*0.81) + 0.022*Math.sin(x*1.2+z*0.51));
+}
+export function suspension(x:number,z:number,a:number,big:boolean) {
+  const w = big ? 1.03 : 0.91, d = big ? 1.55 : 1.32;
+  const c = Math.cos(a), s = Math.sin(a);
+  const wheel = (u:number,v:number) => height(x+c*u+s*v,z-s*u+c*v);
+  const fl=wheel(-w,-d),fr=wheel(w,-d),rl=wheel(-w,d),rr=wheel(w,d);
+  return {y:(fl+fr+rl+rr)/4, pitch:Math.atan2(fl+fr-rl-rr,4*d), roll:Math.atan2(fr+rr-fl-rl,4*w)};
 }
 export type Peer = Look & {
+  resting?: { lot: number; side: number; until: number };
   pitch?: number;
   yaw?: number;
   variant?: number;
@@ -131,6 +143,8 @@ export type Account = {
   homes: number[];
 };
 export type State = {
+  invite?: Invitation;
+  events?: VillaEvent[];
   me: Account;
   players: Peer[];
   online: number;
