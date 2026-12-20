@@ -35,11 +35,11 @@ export type Look = typeof base;
 export const forestCenter = 56 - 5000, forest = forestCenter + 128;
 export const inForest = (z: number) => z <= forest && z >= forest - 380;
 export const mountain = 56 - 6000, northEdge = mountain - 2000;
-export const gym = -257, fuelStation = 24, fuelZ = -238, hospital = -157, cinemaX = -207;
-export const station = -307, districtZ = 165;
+export const dealer = -71, gym = 124, fuelStation = 24, fuelZ = -238, hospital = 27, cinemaX = -145;
+export const station = 122, districtZ = 165;
 export const cellX = (index: number) => station - 9 + index * 6;
 export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
-export const towerX = -25, towerZ = 143, roofY = 156;
+export const towerX = -25, towerZ = 143, roofY = 85;
 export const parkX = 235, parkZ = 38;
 export const onRoof = (x:number,z:number) => Math.abs(x-towerX)<10.8 && Math.abs(z-towerZ)<9.8;
 export const places: [string, number, number][] = [
@@ -48,10 +48,9 @@ export const places: [string, number, number][] = [
   ["Car Garage", -34, -94],
   ["Bonnie’s Puh", -113, 76],
   ["Qasim Avenue", 0, 163],
-  ["Car Dealership", -57, 91],
+  ["Car Dealership", dealer, 91],
   ["Fuel Station", fuelStation, fuelZ],
   ["Siraj Gym", gym, 91],
-  ["Drag Strip", 145, 94],
   ["The Mountains", 0, mountain],
   ["Poop Elisha Forest", 0, forestCenter],
   ["Hospital", hospital, 91],
@@ -99,10 +98,7 @@ export type Bout = {
   result?: string;
 };
 export function height(x: number, z: number) {
-  const edge = Math.max(0, Math.min(1, (Math.abs(x - 145) - 10) / 5));
-  const hill =
-    Math.min(9, Math.max(0, (-z - 60) * 0.3)) *
-    Math.max(edge, Math.min(1, Math.max(0, (-z - 185) / 10)));
+  const hill = Math.min(9, Math.max(0, (-z - 60) * 0.3));
   if (z >= mountain) return hill;
   const fade = Math.min(1, (mountain-z)/350);
   const side = Math.max(0, Math.abs(x)-7);
@@ -164,15 +160,11 @@ export type State = {
   online: number;
   chat: Message[];
   projectile?: ThrowTarget;
-  wonAt?: number;
   locked?: number[];
   admin?: boolean;
   bout?: Bout;
   admitted?: boolean;
   now: number;
-  race: number;
-  racers: string[];
-  winner: string;
   owned: number[];
   id: string;
   notice: string;

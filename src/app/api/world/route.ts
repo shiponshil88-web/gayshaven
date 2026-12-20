@@ -11,7 +11,7 @@ import {
   ThrowTarget,
   Bout,
   eventTime,
-  inForest, onRoof, gym, hospital, cellX, insideVilla, Invitation, VillaEvent,
+  inForest, onRoof, gym, dealer, hospital, cellX, insideVilla, Invitation, VillaEvent,
   mountain,
 } from "../../shared";
 
@@ -35,12 +35,8 @@ const clients = new Map<string, Client>(),
   homes = new Map<number, string>();
 let events: VillaEvent[] = [];
 const locked = new Set<number>();
-let bout: Bout | undefined,
-  wonAt = 0;
+let bout: Bout | undefined;
 let chat: Message[] = [],
-  race = 0,
-  racers: string[] = [],
-  winner = "",
   scores = [0, 0],
   round = 0;
 let ready: Promise<void> | undefined;
@@ -96,14 +92,6 @@ async function tick(b: Record<string, any>) {
     ready = undefined;
     throw err;
   }));
-  if (
-    (winner && now - wonAt >= 5000) ||
-    (!winner && race && now - race >= 45000)
-  ) {
-    race = 0;
-    winner = "";
-    racers = [];
-  }
   const admin = !!process.env.GH_ADMIN_KEY && key === process.env.GH_ADMIN_KEY;
   for (const [k, v] of clients)
     if (now - v.last > 12000) {
@@ -270,7 +258,6 @@ async function tick(b: Record<string, any>) {
     }
     delete p.resting; delete c.invite;
     p.drive=false;p.ride="";p.speed=0;
-    racers=racers.filter(id=>id!==p.id);
     for(const rider of players) if(rider.ride===p.id) rider.ride="";
   } else if(wasJailed){p.x=cellX(wasJailed.cell);p.z=147;}
   const act = (m.jail || m.fillUntil) && b.act!=="chat" ? undefined : b.act;
@@ -429,7 +416,6 @@ async function tick(b: Record<string, any>) {
           const side = member===host ? -1 : 1;
           const q = member.p;
           for(const rider of players) if(rider.ride===q.id) rider.ride="";
-          racers = racers.filter(id=>id!==q.id);
           Object.assign(q,{x:x-6+side*0.74,z:z-2,a:0,pitch:0,yaw:0,drive:false,ride:"",speed:0,jump:0,resting:{lot,side,until}});
           delete member.invite;
           delete member.projectile;
@@ -461,7 +447,7 @@ async function tick(b: Record<string, any>) {
     } else notice = "Owner access only";
   }
   if (act && p.name) {
-    if (act === "car" && near(-57, 80, 22) && (m.car || m.coins >= 200)) {
+    if (act === "car" && near(dealer, 80, 22) && (m.car || m.coins >= 200)) {
       m.variant = p.variant =
         Number.isInteger(b.variant) && b.variant >= 0 && b.variant < 6
           ? b.variant
@@ -509,7 +495,7 @@ async function tick(b: Record<string, any>) {
       dirty = true;
     }
     const cost =
-      act === "car" && near(-57, 80, 22) && !m.car
+      act === "car" && near(dealer, 80, 22) && !m.car
         ? 200
           : act === "food" && near(10, 163)
             ? 5
@@ -574,29 +560,6 @@ async function tick(b: Record<string, any>) {
         } else notice = "Already owned";
       }
     }
-    if (act === "race" && near(145, 94, 12) && p.drive) {
-      if (winner || now > race + 45000) {
-        race = now + 8000;
-        racers = [];
-        winner = "";
-      }
-      if (now < race && !racers.includes(p.id) && racers.length < 4)
-        racers.push(p.id);
-      else notice = "Next heat opens after this race";
-    }
-    if (
-      act === "finish" &&
-      racers.includes(p.id) &&
-      now > race + 3000 &&
-      p.drive &&
-      Math.abs(p.x - 145) <= 9 &&
-      p.z < -115 &&
-      !winner
-    ) {
-      winner = p.name;
-      wonAt = now;
-      say(`🏁 ${winner} won the drag race`);
-    }
     if (
       act === "shoot" &&
       m.event?.cycle === cycle - 1 &&
@@ -652,7 +615,6 @@ async function tick(b: Record<string, any>) {
     me: m,
     busted: Math.max(0,...Array.from(c.contacts,h=>h?now-h.since:0)),
     projectile: c.projectile,
-    wonAt,
     locked: [...locked],
     admin,
     bout,
@@ -666,9 +628,6 @@ async function tick(b: Record<string, any>) {
     now,
     owned: [...homes.keys()],
     notice,
-    race,
-    racers,
-    winner,
     scores,
   });
 }

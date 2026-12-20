@@ -26,10 +26,7 @@ export function localWorld() {
       ? new BroadcastChannel("gh-preview")
       : null;
   const chat: Message[] = [];
-  let race = 0,
-    winner = "",
-    wonAt = 0,
-    last = Date.now(),
+  let last = Date.now(),
     pick = false;
   if (channel)
     channel.onmessage = ({ data }) => {
@@ -48,10 +45,6 @@ export function localWorld() {
     ): State {
       const now = Date.now();
       let notice = "";
-      if (winner && now - wonAt >= 5000) {
-        winner = "";
-        race = 0;
-      }
       if (pos.drive && !me.fillUntil) me.fuel = Math.max(0, me.fuel - (now - last) / 1000);
       last = now;
       notice=lawTick(me,pos,next?.act,now,contacts,pos.contacts);
@@ -94,14 +87,6 @@ export function localWorld() {
             notice = "Villa purchased";
           }
           if (act === "food") notice = "Health restored";
-          if (act === "race") {
-            race = now + 4000;
-            winner = "";
-          }
-          if (act === "finish") {
-            winner = me.look.name;
-            wonAt = now;
-          }
           if (act === "chat") {
             const msg = {
               id: crypto.randomUUID(),
@@ -142,9 +127,6 @@ export function localWorld() {
         online: players.length,
         now,
         chat: chat.slice(-24),
-        race,
-        racers: race ? [id] : [],
-        winner,
         id,
         owned: me.homes,
         notice,

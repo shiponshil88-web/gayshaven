@@ -71,21 +71,22 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block) {
   }
   updatePortrait();
   // Recessed blue curtain wall, spandrels, continuous fins and a stepped crown.
-  t(glass,0,83,0,18,141,16);
-  for(let i=0;i<40;i++){
+  const shaft = roofY - 15, middle = 12.5 + shaft/2;
+  t(glass,0,middle,0,18,shaft,16);
+  for(let i=0;i<Math.floor(shaft/3.5);i++){
     const y=13+i*3.5;
     t(navy,0,y,0,18.13,.53,16.13);
     t(steel,0,y+.31,0,18.16,.09,16.16);
     if(i%5===0)t('#5892b9',0,y+1.9,0,18.04,2.94,16.04);
   }
   for(const side of [-1,1]){
-    for(let i=-6;i<=6;i++) t(steel,i*1.5,83,side*8.14,.095,141,.19);
-    for(let i=-5;i<=5;i++) t(steel,side*9.14,83,i*1.58,.19,141,.095);
-    for(const end of [-1,1]) t(white,side*9,83,end*8,.54,141,.54);
+    for(let i=-6;i<=6;i++) t(steel,i*1.5,middle,side*8.14,.095,shaft,.19);
+    for(let i=-5;i<=5;i++) t(steel,side*9.14,middle,i*1.58,.19,shaft,.095);
+    for(const end of [-1,1]) t(white,side*9,middle,end*8,.54,shaft,.54);
   }
-  for(const y of [147,151,153]) t(white,0,y,0,19,.58,17);
-  t(navy,0,154,0,20,2,18);
-  t(white,0,155.5,0,22,1,20);
+  for(const y of [roofY-9,roofY-5,roofY-3]) t(white,0,y,0,19,.58,17);
+  t(navy,0,roofY-2,0,20,2,18);
+  t(white,0,roofY-.5,0,22,1,20);
   t('#3b5059',0,roofY+.015,0,16,.03,16,drum);
   t('#ffcb38',0,roofY+.045,0,1,1,1,new T.RingGeometry(7,7.35,96)).rotation.x=-Math.PI/2;
   for(const side of [-1,1])t(white,side*1.8,roofY+.05,0,.9,.035,6);

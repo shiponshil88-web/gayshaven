@@ -34,7 +34,7 @@ import {
   hair,
   colors,
   outfits,
-  places, parkX, parkZ, fuelStation, fuelZ,
+  places, cinemaX, station, parkX, parkZ, fuelStation, fuelZ,
   fleet,
   eventTime,
   mountain,
@@ -996,11 +996,12 @@ function Gps({
       wz = Math.abs(x - bypass) < 7 ? -94 : -142;
     }
   }
-  if(goal && goal[2]>170 && goal[1]<-120 && z>=-100){
-    if(z<175){
-      wx=x < -242 ? -357 : -127;
-      wz=Math.abs(x-wx)<6?184:96;
-    }else if(Math.abs(x-goal[1])>6)wz=184;
+  if(goal && (goal[1]===cinemaX || goal[1]===station) && z>=-100){
+    const turn=goal[1]===cinemaX ? -127 : 95;
+    if(z<179 && (Math.abs(x-turn)<7 || z<150 || Math.abs(x-goal[1])>17)){
+      wx=turn;
+      wz=Math.abs(x-turn)<7 ? 184 : 96;
+    }else if(Math.abs(x-goal[1])>6) wz=184;
   }
   const scale = Math.min(
     1,
@@ -1025,7 +1026,7 @@ function Gps({
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
           <path d={`M0 ${fuelZ}H${fuelStation+11}`}/>
-          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 105V215 M48 105V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M145 110V-185`} />
+          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 96V215 M48 96V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M95 184H${station+14}`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}

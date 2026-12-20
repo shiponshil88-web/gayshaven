@@ -11,7 +11,7 @@ import {
   places,
   State,
   mountain,
-  inForest, forestCenter, districtZ, station, cellX, northEdge, gym, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ, roofY, onRoof, hospital, cinemaX, suspension, onGravel,
+  inForest, forestCenter, districtZ, dealer, station, cellX, northEdge, gym, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ, roofY, onRoof, hospital, cinemaX, suspension, onGravel,
   eventTime,
   Peer,
 } from "./shared";
@@ -43,7 +43,20 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const sun = new T.DirectionalLight(0xffe1bc, 2),
     ambient = new T.HemisphereLight(0xe7edff, 0xb2a19a, 1.6),
     headlamp = new T.PointLight(0xffeaca, 12, 23);
-  scene.add(sun, ambient, headlamp, cam);
+  scene.add(sun, sun.target, ambient, headlamp, cam);
+  renderer.shadowMap.enabled=true;
+  renderer.shadowMap.type=T.PCFShadowMap;
+  sun.castShadow=true;
+  sun.target.position.set(0,0,48);
+  sun.shadow.mapSize.set(2048,2048);
+  Object.assign(sun.shadow.camera,{left:-224,right:224,top:224,bottom:-224,near:1,far:850});
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias=.12;
+  sun.shadow.bias=-.00016;
+  sun.shadow.radius=2.2;
+  sun.shadow.intensity=.42;
+  sun.shadow.autoUpdate=false;
+  let lastShadow=-Infinity;
   const fog = (scene.fog = new T.FogExp2(0xd3b7af, 0.0035));
   const land = city(scene),
     cab = cockpit(scene, renderer),
@@ -84,7 +97,6 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     last = performance.now(),
     frame = 0,
     previous = "",
-    finish = 0,
     ring = 0,
     punch = "",
     hits = 0,
@@ -93,10 +105,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     flash = 0,
     throwTime = 0,
     splat = 0,
-    parked = car(scene, "#3356aa"),
-    raceTime = 0,
-    queued = false;
-  parked.position.set(-64, 0, 90);
+    parked = car(scene, "#3356aa");
+  parked.position.set(dealer-7, 0, 90);
   const held = group(cam);
   box(held, "#774532", 0, 0, 0, 0.033, 0.65, 0.034);
   box(held, "#777f91", 0, 0.32, 0, 0.36, 0.067, 0.05);
@@ -283,7 +293,6 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     resetMotion();
     look = 0;
     pitch = x===parkX ? .15 : 0;
-    raceTime = 0;
     if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
   spawnAt(spawn);
@@ -574,16 +583,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         min(1, dt * 13);
       d.block[2] = open ? -5 : 1.15;
     }
-    const waiting = s.racers.includes(s.id) && s.race > now && !s.winner;
-    if (waiting && pos.drive) {
-      raceTime = s.race;
-      pos.x = 139 + 4 * s.racers.indexOf(s.id);
-      pos.z = 91;
-      pos.a = 0;
-      speed = 0;
-    }
     if(pos.rooftop && (!onRoof(pos.x,pos.z) || pos.drive || pos.ride || jail)) pos.rooftop=false;
-    const paused = !!filling || ui.paused() || !!me?.resting || waiting || me?.hp === 0;
+    const paused = !!filling || ui.paused() || !!me?.resting || me?.hp === 0;
     if (paused) blur();
     if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
@@ -666,7 +667,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       inputZ = dt ? dz / dt : 0;
     actor.vx = inputX + slideX * drag;
     actor.vz = inputZ + slideZ * drag;
-    if (me?.resting || (waiting && pos.drive) || filling || jail?.stage) actor.inv = 0;
+    if (me?.resting || filling || jail?.stage) actor.inv = 0;
     const impact = simulate(
       actor,
       parked,
@@ -798,11 +799,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     skyBox.uniforms.drift.value = t * 0.00044;
     land.illuminate(x, z);
     cinema(abs(x - cinemaX) < 9.8 && z > districtZ-7.88 && z < districtZ+7.95);
-    fog.density = pos.rooftop ? 0.00045 : phantom.visible ? 0.009 : 0.0035;
+    fog.density = pos.rooftop ? 0.00045 : phantom.visible ? 0.009 : 0.00305 + (1-day)*.0003;
     fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
-    sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46);
-    sun.intensity = day * 2.4;
-    ambient.intensity = 0.49 + day * 1.39;
+    sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46).multiplyScalar(360).add(sun.target.position);
+    if(day>0 && z>-500 && t-lastShadow>180){
+      sun.shadow.needsUpdate=true;
+      lastShadow=t;
+    }
+    sun.intensity = day * 2.48;
+    ambient.intensity = 0.49 + day * 1.32;
+    for(const pane of land.facadeLights) pane.emissiveIntensity=.045+1.22*(1-day);
     land.pool.opacity = (1 - day) * 0.35;
     land.glass.emissiveIntensity = (1 - day) * 1.6;
     land.light.emissiveIntensity = (1 - day) * 3;
@@ -958,9 +964,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
                 ? "Green Hill"
                 : x < -100 && x > -125 && z < 80
                   ? "Bonnie’s Puh"
-                  : x > 130 && x < 155
-                    ? "Drag Strip"
-                    : z > 110
+                  : z > 110
                       ? "Qasim Avenue"
                       : "Sasrutha Hils";
     interact = () => {};
@@ -978,7 +982,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if (hasPick) prompt("Mine crystals · +10 Cum-Coins", "mine");
       else hint = "Collect the pickaxe at the entrance";
     }
-    if (abs(x + 57) < 17.5 && z > 69 && z < 94) {
+    if (abs(x - dealer) < 17.5 && z > 69 && z < 94) {
       if (!inside) {
         hint =
           "E  ·  Car dealership" +
@@ -1068,40 +1072,6 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
           ? `[ ${punch} ]  ${punch === "J" ? "Jab" : punch === "K" ? "Cross" : punch === "L" ? "Hook" : "Uppercut"}  ·  Opponent ${12 - hits} HP  ·  You ${life} HP`
           : (ring === 2 ? "Victory" : "Defeat") + " · Step out to reset";
     } else ring = 0;
-    if (!near(145, 94, 11) || !pos.drive) queued = false;
-    if (near(145, 94, 11)) {
-      if (
-        pos.drive &&
-        !queued &&
-        !waiting &&
-        !paused &&
-        (!s.race || now > s.race + 45000 || s.winner || now < s.race)
-      ) {
-        ui.send({ act: "race" });
-        queued = true;
-        speed = 0;
-      }
-      if (!pos.drive) hint = "V  ·  Get in your car to race";
-      else if (!waiting && raceTime !== s.race)
-        prompt("Join drag race", "race");
-      else if (!s.race) prompt("Join drag race", "race");
-    }
-    if (waiting)
-      hint = `Starting in ${Math.ceil((s.race - now) / 1000)} · ${s.racers.length}/4 racers`;
-    else if (raceTime === s.race && raceTime && pos.drive) {
-      if (s.winner) {
-        if (now + t - received - (s.wonAt ?? now) < 5000)
-          hint = "Winner · " + s.winner;
-      } else if (now - raceTime < 45000) {
-        hint = `Race · ${max(0, Math.round(z + 115))} m remaining`;
-        if (z < -115 && finish !== raceTime) {
-          ui.send({ act: "finish" });
-          finish = raceTime;
-        }
-      }
-      if ((s.winner || now - raceTime >= 45000) && near(145, 94, 11))
-        prompt("New drag race", "race");
-    }
     phantom.visible = z < mountain;
 
     phantom.lookAt(x, phantom.position.y, z);
@@ -1250,6 +1220,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       canvas.removeEventListener("wheel",wheel);
       cinema(false);
       cab.dispose();
+      sun.shadow.dispose();
       renderer.dispose();
       canvas.remove();
     },

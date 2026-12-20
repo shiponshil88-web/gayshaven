@@ -1,7 +1,7 @@
 import { strideLegs, walkingSurface } from "./city";
 import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
-import { height, forestCenter, mountain, forest, type Peer } from "./shared";
+import { dealer, height, forestCenter, mountain, forest, type Peer } from "./shared";
 
 export function traffic(
   rocks: number[][],
@@ -56,7 +56,7 @@ export function traffic(
     "suv",
     showcase.rotation.y,
   );
-  let parked = body(-64, 90, "car");
+  let parked = body(dealer-7, 90, "car");
   const cap = (x: number, r: number) => Math.min(r, Math.max(-r, x));
   return function simulate(
     player: Body,

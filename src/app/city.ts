@@ -1,3 +1,4 @@
+import { skyline } from "./skyline";
 import { landmarks } from "./landmarks";
 import * as T from "three";
 import {
@@ -9,7 +10,7 @@ import {
   Look,
   base,
   mountain,
-  station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
+  dealer, station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
 } from "./shared";
 export type Parent = T.Object3D;
 const cube = new T.BoxGeometry(),
@@ -136,6 +137,7 @@ export function walkingSurface(sidewalks:number[][], x:number,z:number) {
   if(parkDistance<14.5)return .13;
   if(parkDistance<=51)return .054;
   if(Math.abs(x-fuelStation)<13 && Math.abs(z-fuelZ)<7)return .055;
+  if(Math.abs(z-184)<=5 && ((x>=95 && x<=136) || (x>=-362 && x<=-122)))return .065;
   if((Math.abs(x)<=5 && z<=212) || (Math.abs(z-96)<=5 && x>=-790 && x<=680) ||
     (Math.abs(x)<=106 && [163,60,-60,-36,-12,12,36].some(cz=>Math.abs(z-cz)<=5)))return .065;
   return 0;
@@ -183,7 +185,13 @@ export function person(p: Parent, l: Look = base) {
     }
   return g;
 }
-export function car(p: Parent, c = "#ae3335") {
+function enamel(color:string) {
+  const key=`paint:${color}`;
+  if(!mats.has(key)) mats.set(key,new T.MeshStandardMaterial({color,roughness:.33,metalness:.16}));
+  return mats.get(key)!;
+}
+export function car(p: Parent, color = "#ae3335") {
+  const c=enamel(color);
   const g = group(p);
   box(g, c, 0, 0.58, 0, 1.89, 0.61, 4.1);
   box(g, "#263644", 0, 1.03, 0.2, 1.68, 0.62, 2.26);
@@ -218,7 +226,8 @@ export function car(p: Parent, c = "#ae3335") {
   }
   return g;
 }
-export function suv(p: Parent, paint = "#ef9f24") {
+export function suv(p: Parent, color = "#ef9f24") {
+  const paint=enamel(color);
   const g = group(p),
     rubber = "#17191d",
     glass = "#253643";
@@ -308,7 +317,7 @@ export function city(scene: T.Scene) {
     return g;
   }
   const showcase = suv(scene);
-  showcase.position.set(-46, 0, 82);
+  showcase.position.set(dealer+11, 0, 82);
   showcase.rotation.y = 2.56;
   let seed = 314;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -372,7 +381,9 @@ export function city(scene: T.Scene) {
     for (let i = 0; i < a.count; i++)
       a.setY(i, height(a.getX(i), a.getZ(i)) - 0.03);
     terrain.computeVertexNormals();
-    scene.add(new T.Mesh(terrain, green));
+    const ground=new T.Mesh(terrain,green);
+    ground.receiveShadow=top===365;
+    scene.add(ground);
   }
   const glow = texture(128, 128, (c) => {
       const grad = c.createRadialGradient(64, 64, 0, 64, 64, 64);
@@ -390,9 +401,22 @@ export function city(scene: T.Scene) {
     }),
     plane = new T.PlaneGeometry();
   const asphalt = grain("#303039"),
+    paving = grain("#a3a2a0"),
     stone = grain("#73717a"),
-    glass = new T.MeshStandardMaterial({ color: 0x416682, emissive: 0xffc570 }),
+    glass = new T.MeshStandardMaterial({ color: 0x416682, roughness:.24, metalness:.12, emissive: 0xffc570 }),
     light = new T.MeshStandardMaterial({ color: 0xfff0bd, emissive: 0xffe8bd });
+  const grit=texture(128,128,c=>{
+    for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+      const v=Math.round(184+Math.random()*71);
+      c.fillStyle=`rgb(${v},${v},${v})`;
+      c.fillRect(x,y,1,1);
+    }
+  });
+  grit.colorSpace=T.NoColorSpace;
+  grit.wrapS=grit.wrapT=T.RepeatWrapping;
+  grit.repeat.set(7,12);
+  asphalt.roughnessMap=paving.roughnessMap=grit;
+  asphalt.roughness=.88;
   function lamp(x: number, z: number) {
     const s = x > 0 ? -1 : 1;
     const l = b(pool, x + s * 1.6, 0.19, z, 12, 12, 1, plane);
@@ -440,13 +464,13 @@ export function city(scene: T.Scene) {
               ? [-94, -60, -36, -12, 12, 36, 60, 96, 163]
               : z === 23
                 ? [-60, -36, -12, 12, 36, 60, 96]
-                : [96, 163]
+                : x===95 ? [96,163,184] : [96, 163]
           : z === -94
             ? [-54, 0, 54]
             : z === 163
               ? [-95, -48, 0, 48, 95]
               : z === 96
-                ? [-357,-127,-96, -48, 0, 48, 96, 145]
+                ? [-357,-127,-96, -48, 0, 48, 96]
                 : [-96, 0, 96];
         let start = -len / 2;
         for (const v of [...roads, len / 2 + (vertical ? z : x) + 5]) {
@@ -455,7 +479,7 @@ export function city(scene: T.Scene) {
             const mid=(start+end)/2, half=(end-start)/2;
             sidewalks.push(vertical ? [x+s*5.93,z+mid,0.925,half] : [x+mid,z+s*5.93,half,0.925]);
             stripe(
-              "#a3a2a0",
+              paving,
               s * 5.93,
               0.125,
               (start + end) / 2,
@@ -509,22 +533,24 @@ export function city(scene: T.Scene) {
   road(-55, 96, 1470);
   for (const x of [-357,-127]) road(x,140,88,true,false);
   road(-242,184,240,false,false);
-  street("Police Station · Cinema ↓", -136,104,7);
-  street("Cinema · Police ↓", -348,104,6);
-  street("← Police Station", -219,177);
-  street("Cinema →", -294,177);
-  street("← Siraj Gym", -169,89,6);
-  street("Hospital · Dealership →", -245,89,7);
+  road(115.5,184,41,false,false);
+  street("← Cinema", -136,104,6);
+  street("Cinema",cinemaX-6,176);
+  street("Police Station",station+8,178,6);
+  street("Police Station →",104,178,6);
+  street("← Car Dealership", -14,89,7);
+  street("Hospital · Siraj Gym →",14,89,8);
+  street("Car Dealership",dealer-10,89,6);
+  street("Hospital",hospital+6,89);
+  street("Siraj Gym →",106,89,6);
   b(dirt,30,0.02,forestCenter,50,0.06,6);
-  street("← Dealership · Hospital · Gym", -12, 89, 8);
-  street("Drag Strip →", 12, 89, 7);
   street("Poop Elisha Forest · 5,000 m", 8, 56, 8);
   street("Poop Elisha Forest · 1,000 m", 9, forestCenter+1000, 8);
   road(0, 163, 212);
-  for (const x of [-95, -48, 48, 95]) road(x, 160, 110, true);
+  for (const x of [-95, -48, 48, 95]) road(x, 155.5, 119, true);
   for (const z of [-50, -28, -4, 20, 44, 69, 87, 105, 155, 171])
     for (let i = -4; i <= 4; i++) b("#f6f4ee", i, 0.124, z, 0.58, 0.026, 3.2);
-  for (const x of [hospital, -105, -87, -57, -38, -9, 9, 38, 57, 87, 105, gym])
+  for (const x of [-105, -87, dealer, -57, -38, -9, 9, hospital, 38, 57, 87, 105, gym])
     for (let i = -4; i <= 4; i++)
       b("#f6f4ee", x, 0.124, 96 + i, 3.1, 0.026, 0.58);
   for (let z = forestCenter + 2; z < 205; z += 32)
@@ -654,7 +680,7 @@ export function city(scene: T.Scene) {
   street("Sasrutha Hils", 7, -100);
   street("Green Hill", 8, -75);
   street("Green Hill", -8, -75);
-  house(-57, 78, 35, 6, 19, "Jidan Uddin • Dealership");
+  house(dealer, 78, 35, 6, 19, "Jidan Uddin • Dealership");
   b(asphalt,21,0.025,fuelZ,32,0.06,14);
   street("Fuel Station →", 10, fuelZ+12, 7);
   street("Fuel Station", 31, fuelZ+7, 7);
@@ -676,7 +702,7 @@ export function city(scene: T.Scene) {
     }
     sign(g, name, 0, 2.11, 0, 2);
   }
-  desk(-57, 72, "Jidan", 2);
+  desk(dealer, 72, "Jidan", 2);
   desk(fuelStation, fuelZ-16, "Shuhaib", 1);
   for (const x of [fuelStation-7, fuelStation+7])
     for (let i = 0; i < 4; i++) {
@@ -692,13 +718,14 @@ export function city(scene: T.Scene) {
           0.5,
         );
     }
-  for (const [i, x, z, a] of [
-    [0, -70, 74, 2.42],
-    [1, -63, 80, 3.5],
-    [2, -48, 73, 3.7],
-    [3, -70, 84, 2.05],
-    [5, -52, 78, 2.65],
+  for (const [i, offset, z, a] of [
+    [0, -13, 74, 2.42],
+    [1, -6, 80, 3.5],
+    [2, 9, 73, 3.7],
+    [3, -13, 84, 2.05],
+    [5, 5, 78, 2.65],
   ]) {
+    const x = dealer+offset;
     const g = vehicle(scene, i);
     g.position.set(x, 0.05, z);
     g.rotation.y = a;
@@ -772,11 +799,11 @@ export function city(scene: T.Scene) {
   const bulb = new T.PointLight(0xffffff, 0, 19);
   scene.add(bulb);
   const fixtures = [
-    [station, districtZ, 0xe1faff],
+    [dealer, station, districtZ, 0xe1faff],
     [hospital, 80, 0xe1faff],
     [gym, 73, 0xffefe1],
     [gym, 84, 0xa6cfff],
-    [-57, 79, 0xfff4df],
+    [dealer, 79, 0xfff4df],
     [fuelStation, fuelZ-12, 0xfff4df],
     [towerX, towerZ+7, 0xfff4df],
   ];
@@ -793,17 +820,7 @@ export function city(scene: T.Scene) {
     bulb.intensity = Math.min(1, (28 - nearest) / 9) * 62;
   }
   for (const x of [fuelStation-5, fuelStation+5]) b("#dd4039", x, 1, fuelZ-3, 1, 2, 1);
-  for (const x of [-76, -25, 25, 76])
-    for (const z of [122, 142, 183, 206]) {
-      const h = 30 + rand() * 76;
-      if(x===towerX && z===142) continue;
-      b("#263546", x, h / 2, z, 23, h, 15);
-      block(x, z, 23, 15);
-      for (let j = 2; j < h - 2; j += 3) b(glass, x, j, z, 23.3, 1.78, 15.3);
-      for (const s of [-1, 1]) b("#8291a1", x + s * 10, h * 0.5, z, 1, h, 16);
-      b("#51667c", x, h, z, 14, h * 0.23, 11);
-      b("#9cabb6", x, h * 1.15, z, 0.45, h * 0.15, 0.45);
-    }
+  const facadeLights=skyline(b,block,rand);
   street("Qasim Avenue", 7, 153);
   function wall(
     x: number,
@@ -902,22 +919,6 @@ export function city(scene: T.Scene) {
       1,
       cone,
     );
-  b(asphalt, 145, 0.04, -37, 16, 0.08, 296);
-  for (let j = 0; j < 5; j++)
-    b("#f2eeee", 137 + j * 4, 0.1, -37, 0.12, 0.02, 296);
-  for (const z of [-115, 89]) {
-    street(z < 0 ? "Finish" : "Drag Strip", 156, z);
-    for (let j = 0; j < 32; j++)
-      b(
-        j % 2 ? "#141417" : "#ffffff",
-        137.25 + j * 0.5,
-        0.11,
-        z,
-        0.5,
-        0.02,
-        0.9,
-      );
-  }
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
     block(x, z, 0.36, 0.36);
@@ -1041,6 +1042,9 @@ export function city(scene: T.Scene) {
       m.updateMatrix();
       inst.setMatrixAt(i, m.matrix);
     });
+    const urban = arr.some(m=>Math.abs(m.position.x)<180 && Math.abs(m.position.z)<220);
+    inst.castShadow = urban && arr.some(m=>m.scale.y>=3 && m.geometry!==plane);
+    inst.receiveShadow = urban && (inst.material===asphalt || inst.material===paving || inst.castShadow);
     scene.add(inst);
   }
   const cells = new Map<number, number[][]>();
@@ -1076,6 +1080,7 @@ export function city(scene: T.Scene) {
     showcase,
     blocks,
     glass,
+    facadeLights,
     light,
     portrait,
     photo,
