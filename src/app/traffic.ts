@@ -1,0 +1,146 @@
+import type { Group } from "three";
+import { body, resolve, type Body } from "./physics";
+import { height, type Peer } from "./shared";
+
+export function traffic(
+  bots: Group[],
+  residents: Group[],
+  showcase: Group,
+  phantom: Group,
+  elisha: Group,
+) {
+  const agents = bots.concat(residents, phantom, elisha).map((g, i) => {
+    const k = i % 2 ? 1 : -1,
+      moving = i < bots.length,
+      car = i < 5;
+    const lane = moving
+      ? car
+        ? -k * 2.55
+        : k * 5.6
+      : g === phantom || g === elisha
+        ? 9
+        : g.position.x;
+    const home = g === phantom ? -519 : g === elisha ? -826 : g.position.z;
+    const low = i < 2 ? -870 : car ? -85 : -57,
+      high = i < 2 ? -150 : car ? 205 : 173;
+    const cruise = car ? k * (i < 2 ? 13 : 9) : moving ? 1.3 : 0;
+    const z = moving ? low + ((i * 53 + 72) % (high - low)) : home;
+    const b = body(lane, z, car ? "car" : "walk", car && k === 1 ? Math.PI : 0);
+    b.vz = cruise;
+    return {
+      g,
+      b,
+      lane,
+      home,
+      low,
+      high,
+      cruise,
+      lift: moving ? 0.11 : g.position.y,
+    };
+  });
+  const display = body(
+    showcase.position.x,
+    showcase.position.z,
+    "suv",
+    showcase.rotation.y,
+  );
+  let parked = body(-64, 90, "car");
+  const cap = (x: number, r: number) => Math.min(r, Math.max(-r, x));
+  return function simulate(
+    player: Body,
+    park: Group,
+    big: boolean,
+    peers: Peer[],
+    dt: number,
+    validate: (x: number, z: number) => boolean,
+    chase: boolean,
+    riding: boolean,
+  ) {
+    if (
+      parked.x !== park.position.x ||
+      parked.z !== park.position.z ||
+      big !== parked.w > 1.1
+    )
+      parked = body(
+        park.position.x,
+        park.position.z,
+        big ? "suv" : "car",
+        park.rotation.y,
+      );
+    const all = agents.map((a) => a.b);
+    all.push(display);
+    if (park.visible) all.push(parked);
+    if (!riding) all.push(player);
+    const remote = peers.map((p) => {
+      const b = body(p.x, p.z, p.drive ? (p.suv ? "suv" : "car") : "walk", p.a);
+      b.inv = 0;
+      b.vx = -Math.sin(p.a) * (p.speed || 0);
+      b.vz = -Math.cos(p.a) * (p.speed || 0);
+      return b;
+    });
+    all.push(...remote);
+    let impact = 0;
+    const steps = Math.max(1, Math.ceil(dt * 150)),
+      h = dt / steps;
+    for (let n = 0; n < steps; n++) {
+      for (const { g, b, cruise, low, high, lane, home } of agents) {
+        const hunting = g === elisha && chase;
+        const targetX = hunting ? player.x : lane,
+          targetZ = hunting ? Math.min(-691, player.z) : home;
+        const recovery = b.vehicle ? 2.4 : 4;
+        const vx = cap(
+          (targetX - b.x) * (hunting ? 0.45 : 1.4),
+          hunting ? 12 : 2.1,
+        );
+        const vz =
+          cruise ||
+          cap((targetZ - b.z) * (hunting ? 0.45 : 1.4), hunting ? 12 : 2.1);
+        b.vx += cap((vx - b.vx) * recovery * h, 12 * h);
+        b.vz += cap((vz - b.vz) * recovery * h, (b.vehicle ? 5 : 16) * h);
+        if (
+          cruise &&
+          ((cruise > 0 && b.z > high) || (cruise < 0 && b.z < low))
+        ) {
+          b.z = cruise > 0 ? low : high;
+          b.x = lane;
+        }
+      }
+      for (const b of [display, parked]) {
+        b.vx *= Math.exp(-3 * h);
+        b.vz *= Math.exp(-3 * h);
+      }
+      for (const b of all) {
+        if (!b.inv) continue;
+        const x = b.x + h * b.vx,
+          z = b.z + h * b.vz;
+        if (b !== player || validate(x, b.z)) b.x = x;
+        else {
+          impact = Math.max(impact, Math.abs(b.vx));
+          b.vx *= -0.18;
+        }
+        if (b !== player || validate(b.x, z)) b.z = z;
+        else {
+          impact = Math.max(impact, Math.abs(b.vz));
+          b.vz *= -0.18;
+        }
+      }
+      for (let pass = 0; pass < 3; pass++)
+        for (let i = 0; i < all.length; i++)
+          for (let j = i + 1; j < all.length; j++) {
+            const a = all[i],
+              b = all[j];
+            const hit = resolve(a, b);
+            if ((a === player || b === player) && (a.vehicle || b.vehicle))
+              impact = Math.max(impact, hit);
+          }
+    }
+    for (const { g, b, lift, cruise } of agents) {
+      g.position.set(b.x, height(b.x, b.z) + lift, b.z);
+      if (cruise) g.rotation.y = b.a;
+    }
+    showcase.position.set(display.x, height(display.x, display.z), display.z);
+    if (park.visible)
+      park.position.set(parked.x, height(parked.x, parked.z), parked.z);
+    return impact;
+  };
+}

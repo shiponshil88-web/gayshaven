@@ -116,14 +116,14 @@ export function cockpit(scene: T.Scene, renderer: T.WebGLRenderer) {
     n = 0;
   return {
     g,
-    draw(speed: number, turn: number, passenger: boolean) {
+    draw(speed: number, turn: number, passenger: boolean, suv = false) {
       wheel.rotation.z = turn * 0.7;
       const txt = `${Math.round(Math.abs(speed * 3.6))}   ${speed < 0 ? "R" : Math.min(6, Math.floor(speed / 8) + 1)}`;
-      if (old !== txt) {
-        old = txt;
+      if (old !== txt + suv) {
+        old = txt + suv;
         ctx.fillStyle = "#090a0f";
         ctx.fillRect(0, 0, 512, 180);
-        ctx.fillStyle = "#69fff1";
+        ctx.fillStyle = suv ? "#ffbb42" : "#69fff1";
         ctx.font = "bold 84px monospace";
         ctx.fillText(txt, 66, 98);
         ctx.font = "29px monospace";

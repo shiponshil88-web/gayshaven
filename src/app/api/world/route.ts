@@ -70,6 +70,7 @@ export async function POST(req: Request) {
       p: {
         ...m.look,
         model: m.model,
+        suv: m.suv,
         id: crypto.randomUUID().slice(0, 10),
         x: 0,
         z: 56,
@@ -122,10 +123,20 @@ export async function POST(req: Request) {
     p.z = b.z;
     p.a = b.a;
     p.drive = !!(b.drive && m.car && m.fuel > 0);
+    p.speed =
+      p.drive && Number.isFinite(b.speed)
+        ? Math.max(-15, Math.min(55, b.speed))
+        : 0;
+    p.jump =
+      !p.drive && Number.isFinite(b.jump)
+        ? Math.max(0, Math.min(2, b.jump))
+        : 0;
     const driver = players.find((v) => v.id === b.ride && v.drive && v !== p);
     p.ride =
       driver &&
-      players.filter((v) => v !== p && v.ride === driver.id).length < 3
+      (p.ride === driver.id ||
+        Math.hypot(p.x - driver.x, p.z - driver.z) < 7) &&
+      !players.some((v) => v !== p && v.ride === driver.id)
         ? driver.id
         : "";
     if (p.ride && driver) {
@@ -138,12 +149,20 @@ export async function POST(req: Request) {
     Math.hypot(x - p.x, z - p.z) < r;
   const act = b.act;
   if (act && p.name) {
+    if (act === "car" && near(-57, 91) && (m.car || m.coins >= 200)) {
+      m.suv = p.suv = b.suv === true;
+      dirty = true;
+      notice = m.suv
+        ? "SUV selected · V to drive"
+        : "Car selected · V to drive";
+    }
     if (act === "model") {
       const [model] = await db
         .select({ v: models.version })
         .from(models)
         .where(eq(models.key, key));
       if (model) {
+        m.suv = p.suv = false;
         m.model = p.model = model.v;
         dirty = true;
         notice = "Car model saved";

@@ -1,6 +1,8 @@
+import { traffic } from "./traffic";
+import { body } from "./physics";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { box, group, sign, person, city, car } from "./city";
+import { box, group, sign, person, city, car, suv } from "./city";
 import { base, height, lots, places, State } from "./shared";
 import { cockpit, sky } from "./vehicle";
 interface UI {
@@ -35,10 +37,20 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const land = city(scene),
     cab = cockpit(scene, renderer),
     skyBox = sky(scene);
-  const pos = { x: 0, z: 0, a: 0, drive: false, ride: "" },
+  const pos = { jump: 0, speed: 0, x: 0, z: 0, a: 0, drive: false, ride: "" },
     pressed = new Set<string>(),
     { sin, cos, abs, min, max, PI } = Math;
   const clamp = (x: number, a: number, b: number) => max(a, min(b, x));
+  let vertical = 0,
+    landing = 0,
+    shake = 0,
+    lastImpact = -500,
+    slideX = 0,
+    slideZ = 0;
+  function resetMotion() {
+    pos.jump = pos.speed = vertical = landing = slideX = slideZ = speed = 0;
+    pressed.clear();
+  }
   let speed = 0,
     pitch = 0,
     look = 0,
@@ -113,6 +125,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
+  const simulate = traffic(
+    bots,
+    land.residents,
+    land.showcase,
+    phantom,
+    elisha,
+  );
+  const stock = parked.clone(),
+    utility = suv(new T.Group());
+  let exterior = "";
   const cache = new Map<string, T.Group | null>();
   async function parse(data: ArrayBuffer) {
     const manager = new T.LoadingManager();
@@ -151,7 +173,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       .then(parse)
       .then((g) => {
         cache.set(v, g);
-        if (ui.state().me.model === v) display(g);
+        if (ui.state().me.model === v && !ui.state().me.suv) display(g);
       })
       .catch(() => ui.toast("Unable to load a shared car exterior"));
   }
@@ -162,7 +184,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     pos.z = z;
     pos.a = 0;
     pos.ride = "";
-    look = pitch = speed = 0;
+    resetMotion();
+    look = pitch = 0;
     raceTime = 0;
     if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
@@ -200,7 +223,14 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     pressed.clear();
   }
   function keydown(e: KeyboardEvent) {
-    if (ui.paused() || e.repeat || e.target instanceof HTMLInputElement) return;
+    if (
+      ui.paused() ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement
+    )
+      return;
+    if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault();
+    if (e.repeat) return;
     const key = e.key.toLowerCase(),
       s = ui.state();
     if (ring === 1 && key === punch.toLowerCase()) {
@@ -215,13 +245,21 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
       return;
     }
+    if (key === " " && !pos.drive) {
+      if (!pos.ride && pos.jump === 0 && vertical === 0) vertical = 7.1;
+      return;
+    }
     pressed.add(key);
     if (key === "e") interact();
     if (key === "v") {
+      if (pos.drive || pos.ride || (s.me.car && s.me.fuel)) resetMotion();
       if (pos.drive || pos.ride) {
         if (pos.drive) {
           parked.position.set(pos.x, height(pos.x, pos.z), pos.z);
           parked.rotation.y = pos.a;
+          pos.x -= 2 * cos(pos.a);
+          pos.z += 2 * sin(pos.a);
+        } else {
           pos.x += 2 * cos(pos.a);
           pos.z -= 2 * sin(pos.a);
         }
@@ -237,15 +275,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         parked.visible = false;
       }
     }
-    if (key === "f" && !pos.drive) {
+    if (key === "f" && !pos.drive && !pos.ride) {
       const driver = s.players.find(
         (v) =>
           v.drive &&
           v.id !== s.id &&
           near(v.x, v.z, 6) &&
-          s.players.filter((r) => r.ride === v.id).length < 3,
+          s.players.filter((r) => r.ride === v.id).length < 1,
       );
       if (driver) {
+        resetMotion();
         pos.ride = driver.id;
         look = pitch = 0;
       } else ui.toast("No nearby driver with a free seat");
@@ -261,7 +300,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   canvas.addEventListener("click", click);
   window.addEventListener("resize", resize);
   function valid(x: number, z: number) {
-    const r = pos.drive ? 1.06 : 0.34;
+    const r = pos.drive ? (ui.state().me.suv ? 1.22 : 1.06) : 0.36;
     if (
       abs(x) > 290 ||
       z > 238 ||
@@ -275,7 +314,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   }
   function loop(t: number) {
     frame = requestAnimationFrame(loop);
-    const dt = min(0.055, (t - last) / 1000);
+    const dt = clamp((t - last) / 1000, 0, 0.055);
     last = t;
     const s = ui.state(),
       now = s.now,
@@ -294,14 +333,39 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     const paused = ui.paused() || waiting || me?.hp === 0;
     if (paused) blur();
-    if (!s.me.fuel) pos.drive = false;
-    const forward = down("w") - down("s"),
-      turn = down("a") - down("d");
+    if (!s.me.fuel && pos.drive) {
+      parked.position.set(pos.x, height(pos.x, pos.z), pos.z);
+      parked.rotation.y = pos.a;
+      pos.drive = false;
+      resetMotion();
+    }
+    const forward =
+        (down("w") || down("arrowup")) - (down("s") || down("arrowdown")),
+      turn =
+        (down("a") || down("arrowleft")) - (down("d") || down("arrowright"));
+    const driver = s.players.find((v) => v.id === pos.ride && v.drive);
+    const big = !!(pos.ride ? driver?.suv : s.me.suv);
+    const eye = big ? 1.77 : 1.38;
+    const selection = s.me.suv ? "suv" : s.me.model || "sedan";
+    if (selection !== exterior) {
+      exterior = selection;
+      display(s.me.suv ? utility : cache.get(selection) || stock);
+    }
+    if (s.me.model && !s.me.suv) load(s.me.model);
+    parked.visible = !pos.drive;
+    const visible = s.players.filter(
+      (v) => v.id !== s.id && v.id !== pos.ride && !v.ride,
+    );
     let dx = 0,
       dz = 0;
     if (pos.ride) {
-      const driver = s.players.find((v) => v.id === pos.ride && v.drive);
-      if (driver) {
+      if (
+        driver &&
+        !s.players.some(
+          (v) =>
+            v.ride === pos.ride && v.id !== s.id && (!me?.ride || v.id < s.id),
+        )
+      ) {
         pos.x = driver.x;
         pos.z = driver.z;
         pos.a = driver.a;
@@ -313,12 +377,18 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       speed = paused
         ? 0
         : clamp(
-            speed + forward * dt * (speed * forward < 0 ? 23 : 10),
+            speed + forward * dt * (speed * forward < 0 ? 23 : big ? 8.5 : 10),
             -10,
-            52,
+            big ? 44 : 52,
           );
       speed *= Math.exp(-dt * (down(" ") ? 6 : forward ? 0.07 : 0.78));
-      pos.a += turn * dt * clamp(speed * 0.25, -1, 1) * 1.64;
+      const yaw = turn * dt * clamp(speed * 0.25, -1, 1) * (big ? 1.36 : 1.64);
+      const oldHeading = pos.a;
+      pos.a += yaw * (down(" ") ? 1.55 : 1);
+      if (down(" ")) {
+        slideX += (sin(pos.a) - sin(oldHeading)) * speed;
+        slideZ += (cos(pos.a) - cos(oldHeading)) * speed;
+      }
       dx = -sin(pos.a) * speed * dt;
       dz = -cos(pos.a) * speed * dt;
     } else {
@@ -328,25 +398,78 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       dz = (-cos(pos.a) * forward + sin(pos.a) * turn) * dist;
       bob += Math.hypot(dx, dz) * 2.5;
     }
-    if (valid(pos.x + dx, pos.z)) pos.x += dx;
-    else speed = 0;
-    if (valid(pos.x, pos.z + dz)) pos.z += dz;
-    else speed = 0;
+    const actor = body(
+      pos.x,
+      pos.z,
+      pos.drive ? (big ? "suv" : "car") : "walk",
+      pos.a,
+    );
+    const drag = Math.exp(-dt * (pos.drive ? (down(" ") ? 2 : 7) : 5));
+    const inputX = dt ? dx / dt : 0,
+      inputZ = dt ? dz / dt : 0;
+    actor.vx = inputX + slideX * drag;
+    actor.vz = inputZ + slideZ * drag;
+    if (waiting && pos.drive) actor.inv = 0;
+    const impact = simulate(
+      actor,
+      parked,
+      !!s.me.suv,
+      visible,
+      dt,
+      valid,
+      hour >= 3 && hour < 4 && pos.z < -690,
+      !!pos.ride,
+    );
+    if (!pos.ride) {
+      pos.x = actor.x;
+      pos.z = actor.z;
+      if (pos.drive) {
+        speed = clamp(-sin(pos.a) * actor.vx - cos(pos.a) * actor.vz, -15, 52);
+        slideX = actor.vx + speed * sin(pos.a);
+        slideZ = actor.vz + speed * cos(pos.a);
+      } else {
+        slideX = actor.vx - inputX;
+        slideZ = actor.vz - inputZ;
+        if (!paused && (vertical !== 0 || pos.jump > 0)) {
+          pos.jump += vertical * dt - 10 * dt * dt;
+          vertical -= 20 * dt;
+          if (pos.jump <= 0) {
+            pos.jump = vertical = 0;
+            landing = 1;
+          }
+        }
+      }
+    }
+    pos.speed = pos.drive ? speed : 0;
+    landing *= Math.exp(-dt * 12);
+    shake *= Math.exp(-dt * 10);
+    if (impact > 5 && (pos.drive || impact > 8) && t - lastImpact > 260) {
+      lastImpact = t;
+      shake = min(0.11, impact * 0.005);
+      ui.ping(58);
+    }
     const { x, z, a } = pos,
       ground = height(x, z),
       inside = !!(pos.drive || pos.ride),
-      stride = inside ? 0 : min(1, Math.hypot(dx, dz) * 9),
+      stride = inside || pos.jump ? 0 : min(1, Math.hypot(dx, dz) * 9),
       rise = inside
         ? Math.atan2(height(x - sin(a), z - cos(a)) - ground, 1)
         : 0,
       seat = pos.ride ? 0.36 : -0.36;
     cam.position.set(
       x + cos(a) * (inside ? seat : sin(bob) * 0.034 * stride),
-      ground + (inside ? 1.38 : 1.72 + sin(2 * bob) * 0.059 * stride),
+      ground +
+        (inside
+          ? eye
+          : 1.72 +
+            pos.jump -
+            0.32 * landing * (1 - landing) +
+            sin(2 * bob) * 0.059 * stride) +
+        shake * sin(t * 0.092),
       z - (inside ? seat * sin(a) : 0),
     );
     cam.rotation.set(
-      pitch + rise,
+      pitch + rise + shake * 0.45 * cos(t * 0.074),
       a + (inside ? look : 0),
       sin(bob) * 0.014 * stride,
       "YXZ",
@@ -363,37 +486,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     land.light.emissiveIntensity = (1 - day) * 3;
     headlamp.position.set(x - 4 * sin(a), ground + 2, z - 4 * cos(a));
     headlamp.intensity = (1 - day) * (inside ? 70 : 16);
-    if (s.me.model) load(s.me.model);
-    parked.visible = !pos.drive && !pos.ride;
-    for (let i = 0; i < bots.length; i++) {
-      const g = bots[i],
-        k = i % 2 ? 1 : -1;
-      const bz =
-          i < 5
-            ? i < 2
-              ? k === 1
-                ? ((t * 0.013 + i * 364) % 720) - 870
-                : -150 - ((t * 0.013 + i * 364) % 720)
-              : k === 1
-                ? ((t * 0.009 + i * 91) % 290) - 85
-                : 205 - ((t * 0.009 + i * 91) % 290)
-            : ((t * 0.0013 + i * 27) % 230) - 57,
-        bx = i < 5 ? -k * 2.55 : k * 5.6;
-      g.position.set(bx, height(bx, bz) + 0.11, bz);
-      g.rotation.y = i < 5 && k === 1 ? PI : 0;
-    }
-    const visible = s.players.filter(
-      (v) => v.id !== s.id && v.id !== pos.ride && !v.ride,
-    );
     for (const [id, v] of others)
       if (!visible.some((p) => p.id === id)) {
         scene.remove(v.g);
         others.delete(id);
       }
     for (const p of visible) {
-      if (p.drive && p.model) load(p.model);
+      if (p.drive && !p.suv && p.model) load(p.model);
       const custom = cache.get(p.model || "");
       const key = [
+        p.suv,
         custom?.uuid,
         p.drive,
         p.name,
@@ -406,17 +508,19 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if (!v || v.key !== key) {
         if (v) scene.remove(v.g);
         const g = p.drive
-          ? custom
-            ? custom.clone()
-            : car(scene)
+          ? p.suv
+            ? suv(scene)
+            : custom
+              ? custom.clone()
+              : car(scene)
           : person(scene, p);
         scene.add(g);
-        sign(g, p.name, 0, 2.22, 0, 2.1);
-        g.position.set(p.x, height(p.x, p.z), p.z);
+        sign(g, p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
+        g.position.set(p.x, height(p.x, p.z) + (p.jump || 0), p.z);
         others.set(p.id, (v = { g, key }));
       }
       v.g.position.lerp(
-        new T.Vector3(p.x, height(p.x, p.z), p.z),
+        new T.Vector3(p.x, height(p.x, p.z) + (p.jump || 0), p.z),
         min(1, dt * 10),
       );
       v.g.rotation.y = p.a + (p.drive ? 0 : PI);
@@ -459,8 +563,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       else hint = "Collect the pickaxe at the entrance";
     }
     if (near(-57, 91)) {
-      if (s.me.car) hint = "V  ·  Drive your car";
-      else prompt("Jidan Uddin · Buy car · 200 CC", "car");
+      if (!inside) {
+        hint =
+          "E  ·  Car dealership" +
+          (s.me.car ? "   /   V  ·  Drive" : "   /   200 CC");
+        interact = () => ui.open("dealer");
+      }
     }
     if (near(47, 91, 9.8)) {
       if (s.me.car) prompt("Shuhaib · Fill tank · 20 CC", "fuel");
@@ -531,21 +639,19 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         prompt("New drag race", "race");
     }
     phantom.visible = z < -340 && z > -690;
-    phantom.position.set(9, height(9, -519), -519);
+
     phantom.lookAt(x, phantom.position.y, z);
     elisha.visible = z < -690;
     poop.visible = false;
     dirt.visible = t < splat;
     if (elisha.visible) {
       const chase = hour >= 3 && hour < 4;
-      if (!chase || elisha.position.z === 0)
-        elisha.position.set(9, height(9, -826), -826);
+
       const v = elisha.position;
       elisha.lookAt(x, v.y, z);
       if (chase) {
         hint = "RUN!  ·  Elisha is throwing poop";
-        v.lerp(new T.Vector3(x, ground, z), dt * 0.45);
-        v.z = min(v.z, -691);
+
         if (t - throwTime > 1900) {
           throwTime = t;
           poop.position.set(v.x, v.y + 1.4, v.z);
@@ -586,9 +692,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
     cab.g.visible = inside;
     if (inside) {
-      cab.g.position.set(x, ground + 1.38, z);
+      cab.g.position.set(x, ground + eye, z);
       cab.g.rotation.set(rise, a, 0, "YXZ");
-      cab.draw(speed, turn, !!pos.ride);
+      cab.draw(driver?.speed ?? speed, turn, !!pos.ride, big);
     }
     renderer.render(scene, cam);
   }
@@ -606,6 +712,13 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         if (f.size > 16000000) throw Error();
         const data = await f.arrayBuffer(),
           body = await parse(data);
+        if (document.querySelector("[data-local-game]")) {
+          const version = crypto.randomUUID();
+          cache.set(version, body);
+          display(body);
+          ui.send({ act: "model", version });
+          return;
+        }
         const r = await fetch("/api/model", {
           method: "POST",
           headers: { "x-player": localStorage.ghKey },

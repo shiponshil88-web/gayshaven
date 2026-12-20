@@ -61,18 +61,22 @@ export function height(x: number, z: number) {
   );
 }
 export type Peer = Look & {
+  jump?: number;
+  speed?: number;
   x: number;
   z: number;
   a: number;
   id: string;
   drive: boolean;
   ride: string;
+  suv?: boolean;
   model?: string;
   team: number;
   hp: number;
   shot: number;
 };
 export type Account = {
+  suv?: boolean;
   model?: string;
   look: Look;
   coins: number;

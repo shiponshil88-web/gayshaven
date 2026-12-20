@@ -10,7 +10,6 @@ import {
   Coins,
   MapPin,
   Map as MapIcon,
-  Settings2,
   Shuffle,
   Users,
   Volume2,
@@ -35,6 +34,7 @@ import {
   places,
   State,
 } from "./shared";
+import { localWorld } from "./local";
 import type { Engine } from "./world";
 function Portrait({ look: l }: { look: Look }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -66,8 +66,8 @@ function Portrait({ look: l }: { look: Look }) {
           g = d[i + 1],
           b = d[i + 2];
         const top = l.body
-          ? y < 0.32 && (x < 0.41 || y < 0.115 || (x > 0.69 && y < 0.18))
-          : y < 0.145 && ((x < 0.48 && y < 0.13) || y < 0.08 + x * 0.024);
+          ? y < 0.336 && (x < 0.46 || y < 0.128 || (x > 0.61 && y < 0.23))
+          : y < 0.13 && (x < 0.49 || y < 0.064 || (x > 0.6 && y < 0.1));
         if (top && l.hair && r < 140) {
           for (let j = 0; j < 3; j++) d[i + j] += dye[j] * (0.26 + g / 115);
         } else if (r > g * 1.23 && r > b * 1.32 && r > 52 && l.skin !== 2) {
@@ -114,7 +114,8 @@ const names = [
   "Ash Rivers",
 ];
 const controls = [
-  ["WASD", "Move / drive"],
+  ["WASD / ↑↓←→", "Move / drive"],
+  ["Space", "Jump / handbrake while driving"],
   ["Mouse", "Look around"],
   ["Shift", "Sprint"],
   ["E", "Interact"],
@@ -165,9 +166,14 @@ export default function Page() {
     const osc = a.createOscillator(),
       g = a.createGain();
     osc.frequency.value = freq;
+    if (freq === 58) {
+      osc.type = "triangle";
+      osc.frequency.exponentialRampToValueAtTime(24, a.currentTime + 0.15);
+      g.gain.value = 0.36;
+    }
     osc.connect(g);
     g.connect(a.destination);
-    g.gain.value = 0.04;
+    if (freq !== 58) g.gain.value = 0.04;
     g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.16);
     osc.start();
     osc.stop(a.currentTime + 0.17);
@@ -195,22 +201,29 @@ export default function Page() {
       timeout = 0;
     const key = (localStorage.ghKey ??= crypto.randomUUID());
     I(localStorage.ghPhoto || "");
+    const local = document.querySelector("[data-local-game]")
+      ? localWorld()
+      : null;
     let first = true;
     async function sync() {
       let next = queue.current[0];
       try {
-        const r = await fetch("/api/world", {
-          method: "POST",
-          body: JSON.stringify({
-            key,
-            resume: live.current,
-            ...(game.current?.pos || blank),
-            ...next,
-          }),
-          signal: AbortSignal.timeout(5000),
-        });
-        if (!r.ok) throw Error(r.status === 503 ? "Server full" : "Offline");
-        const s: State = await r.json();
+        let s: State;
+        if (local) s = local.tick(game.current?.pos || blank, next);
+        else {
+          const r = await fetch("/api/world", {
+            method: "POST",
+            body: JSON.stringify({
+              key,
+              resume: live.current,
+              ...(game.current?.pos || blank),
+              ...next,
+            }),
+            signal: AbortSignal.timeout(5000),
+          });
+          if (!r.ok) throw Error(r.status === 503 ? "Server full" : "Offline");
+          s = await r.json();
+        }
         if (stopped) return;
         if (next) queue.current.shift();
         if (first) {
@@ -224,7 +237,7 @@ export default function Page() {
         if (session.current?.chat.at(-1) !== s.chat.at(-1)) J(Date.now());
         session.current = s;
         U(s);
-        O("Online");
+        O(local ? "Local play" : "Online");
       } catch (e) {
         O((e as Error).message === "Server full" ? "Server full" : "Offline");
       }
@@ -266,6 +279,7 @@ export default function Page() {
     window.addEventListener("keydown", keys);
     return () => {
       stopped = true;
+      local?.close();
       clearTimeout(timeout);
       window.removeEventListener("keydown", keys);
       game.current?.dispose();
@@ -276,7 +290,7 @@ export default function Page() {
       E("Enter a display name");
       return;
     }
-    if (!state || connection !== "Online") {
+    if (!state || !["Local play", "Online"].includes(connection)) {
       E("Waiting for server connection");
       return;
     }
@@ -379,7 +393,7 @@ export default function Page() {
           <Logo />
           <nav>
             <div className="status">
-              <b className={connection === "Online" ? "on" : ""} />
+              <b className={state ? "on" : ""} />
               {connection === "Online" ? `${state?.online} online` : connection}
             </div>
             <span className="sep" />
@@ -549,7 +563,9 @@ export default function Page() {
               Click to look around · Esc for menu
             </button>
           )}
-          <div className={hint.includes("Fuel ") ? "hint fuel" : "hint"}>{hint}</div>
+          <div className={hint.includes("Fuel ") ? "hint fuel" : "hint"}>
+            {hint}
+          </div>
           <div className="bottom">
             <div>
               {Date.now() - chatAt < 10000 &&
@@ -579,6 +595,7 @@ export default function Page() {
                 {
                   (
                     {
+                      dealer: "Car dealership",
                       book: "Instructions",
                       intro: "Instructions",
                       settings: "Settings",
@@ -614,6 +631,45 @@ export default function Page() {
                       : "Back"}
                   <ArrowRight />
                 </button>
+              </>
+            )}
+            {menu === "dealer" && state && (
+              <>
+                <p>
+                  {state.me.car
+                    ? "Switch vehicles at no charge."
+                    : "200 CC unlocks both vehicles and a full tank."}{" "}
+                  Balance: {state.me.coins} CC
+                </p>
+                {[false, true].map((suv) => (
+                  <button
+                    key={String(suv)}
+                    className="vehicleChoice"
+                    onClick={() => {
+                      send({ act: "car", suv });
+                      close();
+                    }}
+                  >
+                    <span>
+                      {suv
+                        ? "Summit SUV"
+                        : state.me.model
+                          ? "Custom car"
+                          : "Street sedan"}
+                      <small>
+                        {suv
+                          ? "High clearance · Roof rack · 2 seats"
+                          : "Low stance · Sport handling · 2 seats"}
+                      </small>
+                    </span>
+                    {state.me.car && !!state.me.suv === suv ? (
+                      <Check />
+                    ) : (
+                      <ArrowRight />
+                    )}
+                  </button>
+                ))}
+                <p>V to drive or exit · F to ride with a nearby driver</p>
               </>
             )}
             {menu === "settings" && (

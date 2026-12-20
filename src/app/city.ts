@@ -154,7 +154,72 @@ export function car(p: Parent, c = "#ae3335") {
   }
   return g;
 }
+export function suv(p: Parent) {
+  const g = group(p),
+    paint = "#ef9f24",
+    rubber = "#17191d",
+    glass = "#253643";
+  box(g, rubber, 0, 0.53, 0, 1.92, 0.25, 4.44);
+  box(g, paint, 0, 0.94, 0, 2.12, 0.73, 4.5);
+  box(g, glass, 0, 1.63, 0.51, 1.98, 0.7, 3.27);
+  box(g, paint, 0, 2, 0.51, 2.06, 0.12, 3.37);
+  box(g, rubber, 0, 1, -2.26, 1.96, 0.39, 0.05);
+  for (let i = -3; i <= 3; i++)
+    box(g, "#515257", i * 0.15, 1, -2.3, 0.055, 0.32, 0.04);
+  for (const side of [-1, 1]) {
+    box(g, rubber, 0, 0.61, side * 2.25, 2.17, 0.23, 0.21);
+    box(g, "!#ff3923", side * 0.87, 1.03, 2.26, 0.22, 0.44, 0.04);
+    box(
+      g,
+      "!#fff1ce",
+      side * 0.75,
+      1,
+      -2.31,
+      0.31,
+      0.045,
+      0.31,
+      cyl,
+    ).rotation.x = Math.PI / 2;
+    box(g, rubber, side * 0.8, 2.15, 0.49, 0.085, 0.16, 2.94);
+    box(g, rubber, side * 1.08, 1.47, -0.94, 0.26, 0.15, 0.19);
+    for (const z of [-1.08, 0.19, 1.37, 2.09])
+      box(g, paint, side * 0.97, 1.63, z, 0.11, 0.72, 0.115);
+    for (const z of [-1.44, 1.44]) {
+      box(g, rubber, side * 1.05, 0.94, z, 0.24, 0.14, 1.18);
+      box(g, rubber, side * 1.03, 0.455, z, 0.91, 0.36, 0.91, cyl).rotation.z =
+        Math.PI / 2;
+      box(
+        g,
+        "#73787c",
+        side * 1.22,
+        0.455,
+        z,
+        0.56,
+        0.02,
+        0.56,
+        cyl,
+      ).rotation.z = Math.PI / 2;
+      box(g, rubber, side * 1.24, 0.455, z, 0.33, 0.02, 0.33, cyl).rotation.z =
+        Math.PI / 2;
+    }
+  }
+  for (let j = 0; j < 5; j++)
+    box(g, rubber, 0, 2.17, -0.8 + j * 0.64, 1.79, 0.07, 0.09);
+  box(g, rubber, 0, 1.24, 2.4, 0.96, 0.31, 0.96, cyl).rotation.x = Math.PI / 2;
+  box(g, "#686b71", 0, 1.24, 2.56, 0.58, 0.025, 0.58, cyl).rotation.x =
+    Math.PI / 2;
+  return g;
+}
 export function city(scene: T.Scene) {
+  const residents: T.Group[] = [];
+  function resident(shirt: number) {
+    const g = person(scene, { ...base, shirt });
+    residents.push(g);
+    return g;
+  }
+  const showcase = suv(scene);
+  showcase.position.set(-51, 0, 90);
+  showcase.rotation.y = 2.56;
   let seed = 314;
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const fixed = new T.Group(),
@@ -367,8 +432,7 @@ export function city(scene: T.Scene) {
   house(-57, 79, 31, 6, 15, "Jidan Uddin • Dealership");
   house(47, 79, 21, 5, 13, "Shuhaib • Fuel");
   house(16, 152, 14, 5, 9, "Food • 5 CC");
-  for (const x of [-57, 47])
-    person(scene, { ...base, shirt: 2 }).position.set(x, 0, 87.6);
+  for (const x of [-57, 47]) resident(2).position.set(x, 0, 87.6);
   for (const x of [42, 52]) b("#dd4039", x, 1, 89, 1, 2, 1);
   for (const x of [-76, -25, 25, 76])
     for (const z of [122, 142, 183, 206]) {
@@ -414,7 +478,7 @@ export function city(scene: T.Scene) {
       b("#eeeefa", 96, y, 73 + s * 4.5, 9, 0.05, 0.06);
     }
   }
-  person(scene, { ...base, shirt: 3 }).position.set(96, 0.24, 71);
+  resident(3).position.set(96, 0.24, 71);
   label("Coach Siraj", 104, 1, 70, 3);
   const frame = box(scene, "#b6ae95", 104, 2.6, 70, 2.1, 2.3, 0.1);
   function photo() {
@@ -443,7 +507,7 @@ export function city(scene: T.Scene) {
     ).rotation.x = rand() * 5;
   label("Bonnie’s Puh", -113, 5, 77, 9);
   label("Hamdan Mashkhoor, Guardian of the Feminist", -116, 2.5, 79, 10);
-  person(scene, { ...base, shirt: 4 }).position.set(-116, 0, 79);
+  resident(4).position.set(-116, 0, 79);
   label("Pickaxe • E", -116, 2.8, 71, 4);
   b("#73372e", -116, 1.3, 71, 0.14, 1.8, 0.14);
   b("#a7abb4", -116, 2.15, 71, 1, 0.22, 0.22);
@@ -554,5 +618,5 @@ export function city(scene: T.Scene) {
     });
     scene.add(inst);
   }
-  return { blocks, glass, light, photo, pool };
+  return { residents, showcase, blocks, glass, light, photo, pool };
 }
