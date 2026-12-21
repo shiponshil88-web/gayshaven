@@ -1,9 +1,11 @@
+import type {Race} from "./race";
 import { strideLegs, walkingSurface } from "./city";
 import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
 import { dealer, height, forestCenter, mountain, forest, type Peer } from "./shared";
 
 export function traffic(
+  rails:number[][],
   rocks: number[][],
   sidewalks:number[][],
   onStrike:(pedestrian:Body)=>void,
@@ -14,6 +16,7 @@ export function traffic(
   elisha: Group,
 ) {
   const obstacles = rocks.map(([x,z,r]) => ({...body(x,z,"walk"),w:r,d:r,inv:0}));
+  const barriers=rails.map(([x,z,w,d])=>({...body(x,z,'car'),inv:0,w:w/2,d:d/2}));
   const highwayCars = 18;
   const agents = bots.concat(residents, phantom, elisha).map((g, i) => {
     const k = i % 2 ? 1 : -1,
@@ -67,6 +70,7 @@ export function traffic(
     validate: (x: number, z: number) => boolean,
     chase: boolean,
     riding: boolean,
+    race?:Race,
   ) {
     if (
       parked.x !== park.position.x ||
@@ -103,6 +107,7 @@ export function traffic(
         b.z = player.z - 17;
       }
     }
+    if(race)all.push(race.rival);
     all.push(display);
     if (park.visible) all.push(parked);
     if (!riding) all.push(player);
@@ -127,10 +132,17 @@ export function traffic(
     const contacts = all.filter(b => b.inv && b.z < mountain+16).map(b => ({
       b, nearby: obstacles.filter(r=>Math.abs(r.x-b.x)<16 && Math.abs(r.z-b.z)<16)
     }));
+    const edges=all.filter(b=>b.inv && b.vehicle && b.z<-120 && b.z>forestCenter-20).map(b=>({b,near:barriers.filter(r=>Math.abs(r.z-b.z)<26)}));
     let impact = 0;
     const steps = Math.max(1, Math.ceil(dt * 150)),
       h = dt / steps;
     for (let n = 0; n < steps; n++) {
+      const oldPlayer=player.z, oldRival=race?.rival.z??0;
+      if(race && !race.result){
+        race.time+=h;
+        if(race.time>=0)race.steer(h,all);
+        else {player.vx=player.vz=race.rival.vx=race.rival.vz=0;}
+      }
       for (const { g, b, cruise, low, high, lane, home } of agents) {
         const hunting = g === elisha && chase;
         const targetX = hunting ? player.x : lane,
@@ -176,7 +188,7 @@ export function traffic(
         const hit = resolve(b,r);
         if (b===player) impact = Math.max(impact,hit);
       }
-      for (let pass = 0; pass < 3; pass++)
+      for (let pass = 0; pass < 3; pass++) {
         for (let i = 0; i < all.length; i++)
           for (let j = i + 1; j < all.length; j++) {
             const a = all[i],
@@ -192,6 +204,18 @@ export function traffic(
             if ((a === player || b === player) && (a.vehicle || b.vehicle))
               impact = Math.max(impact, hit);
           }
+        for(const {b,near} of edges)for(const rail of near){
+          const hit=resolve(b,rail);if(b===player)impact=Math.max(impact,hit);
+        }
+        if(race){
+          // Close the station access gap behind the grid during competition.
+          for(const b of [race.rival,player]){
+            const limit=5.46-b.w*Math.abs(Math.cos(b.a))-b.d*Math.abs(Math.sin(b.a));
+            if(Math.abs(b.x)>limit){b.x=cap(b.x,limit);if(b.x*b.vx>0)b.vx*=-.2;}
+          }
+        }
+      }
+      if(race && !race.result)race.finish(player,h,oldPlayer,oldRival);
     }
     for (const { g, b, lift, cruise } of agents) {
       let floor = lift;

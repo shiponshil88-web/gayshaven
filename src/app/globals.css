@@ -834,3 +834,12 @@ summary,
   background:var(--lime);color:#101116;width:50px;height:50px;
   outline:1px solid var(--lime);outline-offset:3px;
 }
+.footballHud {
+  position:absolute; top:10%; left:50%; transform:translateX(-50%);
+  display:grid; gap:4px; text-align:center; color:white;
+  border-radius:11px; border:1px solid #ffffff26; backdrop-filter:blur(16px);
+  background:#0b0c11ba; padding:10px 20px; font-size:13px; max-width:84vw;
+}
+.footballHud b {font-size:17px}
+.footballHud strong {color:#cbff43}
+.hint.activity:not(:empty){height:auto; width:max-content; max-width:87vw; line-height:1.7; padding:8px 18px; bottom:13%}

@@ -1,3 +1,5 @@
+import { Football } from "../../football";
+const football = new Football();
 import { lawTick, type ContactLog } from "../../law";
 import { db } from "@/db";
 import { sql, eq } from "drizzle-orm";
@@ -611,7 +613,9 @@ async function tick(b: Record<string, any>) {
       throw err;
     }
   }
+  const match=football.tick(players,p,now,b.act,b.move,!!(m.jail||m.fillUntil||m.wantedUntil||admitted||bout?.ids.includes(p.id)));
   return Response.json({
+    match,
     me: m,
     busted: Math.max(0,...Array.from(c.contacts,h=>h?now-h.since:0)),
     projectile: c.projectile,

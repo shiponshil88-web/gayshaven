@@ -4,7 +4,7 @@ import {parkX,parkZ,towerX,towerZ,roofY} from './shared';
 
 type Block = (x:number,z:number,w:number,d:number)=>void;
 const tau=Math.PI*2;
-export function landmarks(scene:T.Scene,fixed:T.Group,block:Block) {
+export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshStandardMaterial[]) {
   const drum=new T.CylinderGeometry(.5,.5,1,96);
   const globe=new T.SphereGeometry(.5,24,16);
   const white='#eef3f6', steel='#aac4d4', navy='#17384d', gold='#dbab4b';
@@ -72,9 +72,17 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block) {
   updatePortrait();
   // Recessed blue curtain wall, spandrels, continuous fins and a stepped crown.
   const shaft = roofY - 15, middle = 12.5 + shaft/2;
+  const accent = new T.MeshStandardMaterial({color:0x87bbd6,emissive:0x75dcff});
+  const warm = new T.MeshStandardMaterial({color:0x396f92,emissive:0xffcb80});
+  lights.push(accent,warm);
   t(glass,0,middle,0,18,shaft,16);
   for(let i=0;i<Math.floor(shaft/3.5);i++){
     const y=13+i*3.5;
+    if(i%4===0)t(accent,0,y-.34,0,18.49,.19,16.49);
+    for(const side of [-1,1])for(let j=-4;j<=4;j++) {
+      if((j+6+i*3)%5<3)t(warm,(j+.5)*1.5,y+1.73,side*8.04,1.34,1.42,.07);
+      if((j+5+i*2)%4<2)t(warm,side*9.04,y+1.73,(j+.5)*1.58,.07,1.42,1.41);
+    }
     t(navy,0,y,0,18.13,.53,16.13);
     t(steel,0,y+.31,0,18.16,.09,16.16);
     if(i%5===0)t('#5892b9',0,y+1.9,0,18.04,2.94,16.04);
@@ -85,6 +93,11 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block) {
     for(const end of [-1,1]) t(white,side*9,middle,end*8,.54,shaft,.54);
   }
   for(const y of [roofY-9,roofY-5,roofY-3]) t(white,0,y,0,19,.58,17);
+  for(const side of [-1,1])for(const end of [-1,1])
+    t(accent,side*9.23,middle,end*8.23,.24,shaft,.24);
+  for(const y of [roofY-8.6,roofY-4.6,roofY-3.4])t(accent,0,y,0,19.1,.2,17.1);
+  t(warm,0,roofY-1.72,0,20.12,.58,18.12);
+  t(accent,0,roofY-.31,0,22.1,.24,20.1);
   t(navy,0,roofY-2,0,20,2,18);
   t(white,0,roofY-.5,0,22,1,20);
   t('#3b5059',0,roofY+.015,0,16,.03,16,drum);

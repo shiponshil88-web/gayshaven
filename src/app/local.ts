@@ -1,3 +1,4 @@
+import { Football } from "./football";
 import {lawTick,type ContactLog} from "./law";
 import {
   base,
@@ -9,6 +10,7 @@ import {
 
 // Enabled only by the static preview entry point, never on a failed server request.
 export function localWorld() {
+  const football=new Football();
   const id = crypto.randomUUID(),
     key = "gh-preview";
   const me: Account = JSON.parse(localStorage.getItem(key) || "null") ?? {
@@ -121,6 +123,7 @@ export function localWorld() {
         players.push(p);
       }
       return {
+        match:football.tick(players,p,now,next?.act,next?.move,!!(me.jail||me.fillUntil||me.wantedUntil)),
         me:structuredClone(me),
         busted: Math.max(0,...Array.from(contacts,h=>h?now-h.since:0)),
         players,

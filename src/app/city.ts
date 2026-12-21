@@ -1,3 +1,6 @@
+import {racers} from "./race";
+import {stadium} from "./stadium";
+import {sx,sz} from "./football";
 import { skyline } from "./skyline";
 import { landmarks } from "./landmarks";
 import * as T from "three";
@@ -311,6 +314,7 @@ export function vehicle(parent: Parent, i = 0) {
 }
 export function city(scene: T.Scene) {
   const residents: T.Group[] = [];
+  const rails:number[][]=[];
   function resident(shirt: number) {
     const g = person(scene, { ...base, shirt });
     residents.push(g);
@@ -564,6 +568,7 @@ export function city(scene: T.Scene) {
           z > forest &&
           Math.abs(z - forestCenter) > 24
         ) {
+          rails.push([s*5.55,z,.17,32]);
           b("#a8a9b3", s * 5.55, 0.77, z, 0.17, 0.28, 32);
           for (let j = -15; j < 16; j += 5)
             b("#696979", s * 5.6, 0.42, z + j, 0.1, 0.84, 0.1);
@@ -580,6 +585,8 @@ export function city(scene: T.Scene) {
   ) {
     const lot = lots.findIndex(([u, v]) => x === u && z === v),
       id = t === "Palace" ? -1 : lot >= 0 ? lot : -2;
+    const showroom = x === dealer && z === 78;
+    const frontSurface = showroom ? new T.MeshStandardMaterial({color:0xb9eaff,transparent:true,opacity:.13,roughness:.12,depthWrite:false}) : c;
     const front = z + d / 2,
       enter = t !== "Car Garage" && !t.startsWith("Food");
     if (!enter) {
@@ -589,14 +596,20 @@ export function city(scene: T.Scene) {
       wall(x, z - d / 2, w, 0.25, c, h);
       for (const side of [-1, 1]) {
         wall(x + (side * w) / 2, z, 0.25, d, c, h);
-        wall(x + (side * (w + 2.3)) / 4, front, (w - 2.3) / 2, 0.25, c, h);
+        wall(x + (side * (w + 2.3)) / 4, front, (w - 2.3) / 2, 0.25, frontSurface, h);
+        if(showroom){
+          for(let i=0;i<=5;i++) b('#384854',x+side*(1.15+i*(w-2.3)/10),h/2,front,.105,h,.31);
+          b('#384854',x,side>0?h-.13:.07,front,w,.14,.31);
+          b('!#fff3d5',x+side*8.8,h-.28,front-3,14,.08,.22);
+        }
       }
-      b(c, x, (h + 2.86) / 2, front, 2.3, h - 2.86, 0.25);
+      b(frontSurface, x, (h + 2.86) / 2, front, 2.3, h - 2.86, 0.25);
+      if(showroom)b('#384854',x,2.86,front,2.3,.12,.31);
       b("#99918c", x, 0, z, w, 0.08, d);
       b("!#fff3d5", x, h - 0.22, z, w * 0.42, 0.09, 0.48);
       const mesh = box(
         scene,
-        "#77594b",
+        showroom ? frontSurface : "#77594b",
         x,
         height(x, z) + 1.43,
         front,
@@ -604,6 +617,10 @@ export function city(scene: T.Scene) {
         2.86,
         0.16,
       );
+      if(showroom){
+        mesh.castShadow=false;
+        box(mesh,'#394851',.42,0,1,.027,.28,1);
+      }
       const stop = [x, front, 1.15, 0.14];
       doors.push({ id, x, z: front, w, d, mesh, block: stop });
       blocks.push(stop);
@@ -635,6 +652,7 @@ export function city(scene: T.Scene) {
     if (!enter) b("#77594b", x, 1.43, z + d / 2, 2.2, 2.86, 0.16);
     for (const s of [-1, 1]) {
       for (const end of [-1, 1]) {
+        if(showroom && end===1) continue;
         b(
           glass,
           x + s * w * 0.29,
@@ -682,6 +700,13 @@ export function city(scene: T.Scene) {
   street("Green Hill", -8, -75);
   house(dealer, 78, 35, 6, 19, "Jidan Uddin • Dealership");
   b(asphalt,21,0.025,fuelZ,32,0.06,14);
+  for(const [i,racer] of racers.entries()){
+    const npc=resident([1,2,3][i]);
+    npc.position.set(15+i*6,.06,fuelZ-5);
+    sign(npc,`${i+1} · ${racer.name}`,0,2.22,0,4.7);
+    sign(npc,`${i+1} · ${racer.name}`,0,2.22,.025,4.7,Math.PI);
+  }
+  for(let i=0;i<20;i++)for(let j=0;j<2;j++)b((i+j)%2?'#27262a':'#ffffff',i*.5-4.75,.12,forestCenter+j*.5,.5,.025,.5);
   street("Fuel Station →", 10, fuelZ+12, 7);
   street("Fuel Station", 31, fuelZ+7, 7);
   house(fuelStation, fuelZ-13, 21, 5, 13, "Shuhaib • Fuel");
@@ -1022,7 +1047,9 @@ export function city(scene: T.Scene) {
   }
   b("!#ff952a", 22, 0.6, forestCenter-6, 1, 1.8, 1, cone);
   street("Ittihad Square Park",parkX+6,89,8);
-  const portrait=landmarks(scene,fixed,block);
+  stadium(scene,fixed,block);
+  street("Football Stadium",sx-7,sz+72,8);
+  const portrait=landmarks(scene,fixed,block,facadeLights);
   const batches = new Map<string, T.Mesh[]>();
   for (const m of fixed.children as T.Mesh[]) {
     const k =
@@ -1043,7 +1070,7 @@ export function city(scene: T.Scene) {
       inst.setMatrixAt(i, m.matrix);
     });
     const urban = arr.some(m=>Math.abs(m.position.x)<180 && Math.abs(m.position.z)<220);
-    inst.castShadow = urban && arr.some(m=>m.scale.y>=3 && m.geometry!==plane);
+    inst.castShadow = !(inst.material as T.Material).transparent && urban && arr.some(m=>m.scale.y>=3 && m.geometry!==plane);
     inst.receiveShadow = urban && (inst.material===asphalt || inst.material===paving || inst.castShadow);
     scene.add(inst);
   }
@@ -1069,6 +1096,7 @@ export function city(scene: T.Scene) {
     return false;
   }
   return {
+    rails,
     rocks,
     sidewalks,
     illuminate,

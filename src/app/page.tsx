@@ -1,4 +1,5 @@
 "use client";
+import {sx,sz,atStadium,sides} from "./football";
 import masculine from "./masculine.webp";
 import feminine from "./feminine.webp";
 import { useEffect, useRef, useState } from "react";
@@ -432,6 +433,8 @@ export default function Page() {
   const checkout=!!state?.me.fillUntil && remaining===0;
   const ownedLot = state?.me.homes[0];
   const hosting = self && !self.resting ? state?.me.homes.find(i=>insideVilla(self,i)) : undefined;
+  const match=state?.match;
+  const member=state&&match?.roster[state.id];
   const invite = state?.invite;
   const guests = state?.players.filter(p=>p.id!==state.id) || [];
   const alerts = state?.events?.filter(e=>!dismissed.includes(e.id)) || [];
@@ -631,6 +634,13 @@ export default function Page() {
               {self?.hp ?? 100} HP
             </span>
           </div>
+          {match && (match.invite || (pos&&atStadium(pos))) && <div className="footballHud" aria-live="polite">
+            {match.invite ? <><b>{match.invite} invited you to play football</b><span>Y · Join at stadium　 N · Decline</span></> : <>
+              <b>Blue　{match.score[0]} : {match.score[1]}　Red</b>
+              {member && <span>{sides[member.side]} · {member.keeper?'Goalkeeper':'Outfield'} · Attack {member.side?'south ↓':'north ↑'}</span>}
+              {match.until>state.now&&<strong>{match.announcement}</strong>}
+            </>}
+          </div>}
           {pos && <Gps pos={pos} state={state} target={target} />}
           {(hosting!==undefined || invite || !!alerts.length) && <aside className="villaHud">
             {document.pointerLockElement && <small>Alt · Release cursor</small>}
@@ -664,7 +674,7 @@ export default function Page() {
               Click to look around · Esc for menu
             </button>
           )}
-          <div className={hint.includes("Fuel ") ? "hint fuel" : "hint"}>
+          <div className={hint.includes("\n") ? "hint activity" : hint.includes("Fuel ") ? "hint fuel" : "hint"}>
             {hint}
           </div>
           <div className="bottom">
@@ -1034,7 +1044,15 @@ function Gps({
         <path d={`M0 ${forestCenter}V${northEdge}`} stroke="#b19d7b" strokeWidth="7" />
         <circle cx={parkX} cy={parkZ} r="50" fill="#366c44" />
         <circle cx={parkX} cy={parkZ} r="18" fill="#3c93be" stroke="#ded1ac" strokeWidth="5" />
-        {[["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+        <g transform={`translate(${sx},${sz})`}>
+          <rect x="-48" y="-65" width="96" height="130" rx="9" fill="#30434d" />
+          <g stroke="#dfede1" strokeWidth=".8" fill="#408554">
+            <rect x="-34" y="-52.5" width="68" height="105" />
+            <circle r="9"/><path d="M-34 0H34 M-20 -52V-36H20V-52 M-20 52V36H20V52" fill="none"/>
+          </g>
+          {state.match&&<circle cx={state.match.ball.x} cy={state.match.ball.z} r={r*.025} fill="white"/>}
+        </g>
+        {[["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
           <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
         ))}
         {places.map(([n, u, v]) => (
@@ -1043,7 +1061,7 @@ function Gps({
         {state.players
           .filter((q) => q.id !== state.id)
           .map((q) => (
-            <circle key={q.id} cx={q.x} cy={q.z} r={r * 0.034} fill="#69fff1" />
+            <circle key={q.id} cx={q.x} cy={q.z} r={r * 0.034} fill={state.match?.roster[q.id]?(state.match.roster[q.id].side?"#ff565c":"#529aff"):"#69fff1"} />
           ))}
         {goal && (
           <g stroke="#cbff43" strokeWidth={r * 0.022}>

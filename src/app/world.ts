@@ -1,3 +1,6 @@
+import {actions,atStadium,duration,formation,sides,sx,sz} from './football';
+import {animateFootball,ballView} from './stadium';
+import {Race,grid,racers} from './race';
 import {patrol} from "./pursuit";
 import { traffic } from "./traffic";
 import { body } from "./physics";
@@ -174,10 +177,15 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i%5])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
+  const drawBall=ballView(scene);
+  let teamAvatar:T.Group|undefined,kit='',joined=0,keeper=false;
+  let race:Race|undefined;
+  const rivals=racers.map((_,i)=>{const g=vehicle(scene,i+1);g.visible=false;return g;});
   const pursue=patrol(scene,land.blocked);
   const struck=new Set<object>();
   let sentence=0, stage=-1, escapeRetry=0, filling=0;
   const simulate = traffic(
+    land.rails,
     land.rocks,
     land.sidewalks,
     pedestrian=>{
@@ -383,6 +391,37 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     const key = e.key.toLowerCase(),
       s = ui.state();
     if(s.me.fillUntil || (s.me.jail && !["w","a","s","d","arrowup","arrowdown","arrowleft","arrowright","e"].includes(key))) return;
+    const player=s.match?.roster[s.id];
+    if(s.match?.invite && ['y','n'].includes(key)){
+      if(key==='y'&&(pos.drive||pos.ride||s.me.wantedUntil))return ui.toast('Exit your vehicle and lose the police first');
+      ui.send({act:key==='y'?'acceptBall':'declineBall'});return;
+    }
+    if(atStadium(pos)&&!pos.drive&&!pos.ride){
+      if(key==='i'||key==='e'){
+        if(s.me.wantedUntil)return ui.toast('Lose the police first');
+        ui.send({act:key==='i'?'inviteBall':player?'leaveBall':'joinBall'});
+        if(key==='i')ui.toast('Inviting online players · 45 s to join');
+        return;
+      }
+      if(player){
+        if(key==='v'||key==='f')return ui.toast('E · Leave football first');
+        if(key==='g'){
+          if(Object.values(s.match!.roster).some(q=>q!==player&&q.side===player.side&&q.keeper))return ui.toast('Your team already has a keeper');
+          ui.send({act:'keeper'});return;
+        }
+        if(actions[key]){
+          if(!player.keeper && ['q','r'].includes(key))return ui.toast('G · Become goalkeeper');
+          ui.send({act:'football',move:actions[key]});ui.ping(180);return;
+        }
+      }
+    }
+    if(!race && near(fuelStation,fuelZ,13) && /^[123]$/.test(key)){
+      if(pos.ride||!s.me.car||!s.me.fuel||s.me.wantedUntil)return ui.toast('A fueled car and no police pursuit required');
+      race=new Race(Number(key)-1);resetMotion();
+      Object.assign(pos,{x:2.55,z:grid,a:0,drive:true,rooftop:false});
+      look=pitch=0;parked.visible=false;ui.send({act:'drive'});return;
+    }
+    if(race && key==='x'){race=undefined;ui.toast('Race cancelled');return;}
     if (key === "l" && lockId !== undefined) {
       ui.send({ act: "lock", lot: lockId });
       return;
@@ -498,6 +537,15 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       angle = ((hour - 6) / 12) * PI,
       day = clamp(sin(angle) * 3 + 0.45, 0, 1),
       event = eventTime(now).camping;
+    const match=s.match,football=match?.roster[s.id];
+    if(match&&football && (joined!==football.joined || keeper!==football.keeper)){
+      joined=football.joined;keeper=football.keeper;
+      resetMotion();Object.assign(pos,formation(match,s.id),{rooftop:false,drive:false,ride:''});
+      pitch=look=0;
+    }
+    if(race&&(!pos.drive||!s.me.fuel||s.me.jail||pos.z>grid+45)){
+      race=undefined;ui.toast('Race ended');
+    }
     if (lastState !== s) {
       received = t;
       lastState = s;
@@ -586,6 +634,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if(pos.rooftop && (!onRoof(pos.x,pos.z) || pos.drive || pos.ride || jail)) pos.rooftop=false;
     const paused = !!filling || ui.paused() || !!me?.resting || me?.hp === 0;
     if (paused) blur();
+    const matchTime=now+t-received;
     if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
         (down("w") || down("arrowup")) - (down("s") || down("arrowdown")),
@@ -630,7 +679,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
     } else if (pos.drive) {
       speed =
-        paused || !s.me.fuel
+        paused || !s.me.fuel || (race&&race.time<0)
           ? 0
           : clamp(
               speed +
@@ -654,6 +703,14 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         (dt * (down("shift") ? 8.1 : 4.4)) / max(1, Math.hypot(turn, forward));
       dx = (-sin(pos.a) * forward - cos(pos.a) * turn) * dist;
       dz = (-cos(pos.a) * forward + sin(pos.a) * turn) * dist;
+      if(football&&!paused){
+        const phase=(matchTime-football.at)/duration(football.move);
+        if(phase>=0 && phase<1 && ['slide','left','right'].includes(football.move)){
+          const angle=pos.a+(football.move==='slide'?0:football.move==='left'?PI/2:-PI/2);
+          const burst=dt*8.4*sin(phase*PI);
+          dx=-sin(angle)*burst;dz=-cos(angle)*burst;
+        }
+      }
       bob += Math.hypot(dx, dz) * 2.5;
     }
     const actor = body(
@@ -677,7 +734,13 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       valid,
       (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
       !!pos.ride || pos.rooftop,
+      race,
     );
+    for(const [i,g] of rivals.entries()){
+      g.visible=race?.tier===i;
+      if(race && g.visible){const b=race.rival;g.position.set(b.x,height(b.x,b.z)+.11,b.z);g.rotation.y=b.a;}
+    }
+    if(race?.result){ui.toast(race.result);ui.ping(660);race=undefined;}
     if(pos.rooftop){
       if(valid(actor.x+dx,actor.z))actor.x+=dx;
       if(valid(actor.x,actor.z+dz))actor.z+=dz;
@@ -763,6 +826,21 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       roll + sin(bob) * 0.014 * stride,
       "YXZ",
     );
+    if(match)drawBall(match.ball,dt,clamp((t-received)/1000,0,.125));
+    if(teamAvatar)teamAvatar.visible=false;
+    if(football&&!inside&&!photoMode){
+      const key=[football.side,football.keeper,s.me.look.body,s.me.look.skin,s.me.look.hair].join();
+      if(!teamAvatar||kit!==key){
+        if(teamAvatar)scene.remove(teamAvatar);kit=key;
+        teamAvatar=person(scene,{...s.me.look,shirt:football.keeper?1:football.side+2});
+      }
+      teamAvatar.visible=true;teamAvatar.position.set(x,.06+pos.jump,z);
+      teamAvatar.rotation.set(0,a+PI,0,'YXZ');strideLegs(teamAvatar,Math.hypot(dx,dz),dt);
+      for(const arm of ['leftArm','rightArm'])teamAvatar.getObjectByName(arm)!.rotation.x=0;
+      animateFootball(teamAvatar,football,matchTime);
+      cam.position.set(x+sin(a)*4.3,3.15+pos.jump,z+cos(a)*4.3);
+      cam.rotation.set(clamp(pitch-.35,-.85,.1),a,0,'YXZ');
+    }
     if (me?.resting) {
       const [u,v] = lots[me.resting.lot];
       cam.position.set(u-3.4,3.25,v+1.35);
@@ -900,7 +978,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     for (const p of visible) {
       if (p.drive && !p.suv && p.model) load(p.model);
       const custom = cache.get(p.model || "");
+      const teammate=match?.roster[p.id];
       const key = [
+        teammate?.side,teammate?.keeper,
         p.suv,
         p.variant,
         custom?.uuid,
@@ -920,9 +1000,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
             : custom
               ? custom.clone()
               : vehicle(scene, p.variant)
-          : person(scene, p);
+          : person(scene, teammate?{...p,shirt:teammate.keeper?1:teammate.side+2}:p);
         scene.add(g);
-        sign(g, p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
+        sign(g, teammate?`${sides[teammate.side]} · ${p.name}`:p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
         g.position.set(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)) + (p.jump || 0), p.z);
         others.set(p.id, (v = { g, key }));
       }
@@ -943,6 +1023,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         strideLegs(v.g,p.jump||p.resting?0:Math.hypot(v.g.position.x-oldX,v.g.position.z-oldZ),dt);
         const arm = v.g.getObjectByName("leftArm")!;
         arm.rotation.x = now - (p.punchAt || 0) < 230 ? -1.5 : 0;
+        if(teammate){
+          v.g.getObjectByName('rightArm')!.rotation.x=0;
+          v.g.position.y=.06+(p.jump||0);animateFootball(v.g,teammate,matchTime);
+        }
       }
       v.g.children.at(-1)!.visible=!photoMode;
       v.g.children
@@ -1129,6 +1213,19 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       hint = pos.ride
         ? "Passenger · V to exit"
         : `${Math.round(abs(speed) * 3.6)} km/h · Fuel ${Math.ceil(s.me.fuel / 72)}% · V to exit`;
+    if(atStadium(pos)){
+      zone='Football Stadium';
+      if(inside)hint='V · Exit vehicle to play football';
+      else if(!football)hint='E · Join football     I · Join & invite everyone online';
+      else hint='J · Pass    K · Shoot    L · Cross    H · Slide tackle\n'+(football.keeper?'Q · Dive left    R · Dive right    G · Outfield':'G · Goalkeeper')+'    I · Invite all    E · Leave';
+    }
+    if(!race && !pos.ride && near(fuelStation,fuelZ,13)){
+      hint+='\nRace to Poop Elisha Forest · '+racers.map((r,i)=>`${i+1} · ${r.name} (${r.level})`).join('   ');
+    }
+    if(race){
+      const gap=Math.round(race.rival.z-z);
+      hint=`Tier ${race.tier+1} · ${race.driver.name}  /  Poop Elisha Forest  /  X · Cancel\n`+(race.time<0?`Starting in ${Math.ceil(-race.time)}`:`${Math.round(abs(speed)*3.6)} km/h   ·   ${Math.max(0,Math.round(z-forestCenter))} m left   ·   ${abs(gap)} m ${gap>=0?'ahead':'behind'}   ·   ${race.time.toFixed(1)} s`);
+    }
     if (me?.resting) hint = `Resting · Villa ${me.resting.lot+1}`;
     if(filling){hint="";interact=()=>{};}
     if(jail){
@@ -1148,7 +1245,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     fist.visible = ring === 1 || ring === 4;
     fist.position.z = -0.32 - max(0, 1 - (t - flash) / 280) * 0.36;
     barrel.visible = gun.visible =
-      !!me?.armed && !jail && !me.resting && !inside && !ring && !held.visible;
+      !!me?.armed && !football && !jail && !me.resting && !inside && !ring && !held.visible;
     gun.rotation.x = max(0, 1 - (t - flash) / 120) * 0.21;
     if(photoMode) held.visible=fist.visible=gun.visible=barrel.visible=dirt.visible=false;
     cab.g.visible = inside && !photoMode;

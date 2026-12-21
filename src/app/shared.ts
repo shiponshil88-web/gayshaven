@@ -1,3 +1,4 @@
+import {sx,sz,type Match} from "./football";
 export const skin = [
   "#ffe0c1",
   "#edb989",
@@ -58,6 +59,7 @@ export const places: [string, number, number][] = [
   ["Police Station", station, districtZ+14],
   ["Qasim Real Estates", towerX, towerZ+14],
   ["Ittihad Square Park", parkX, parkZ+45],
+  ["Football Stadium",sx,sz+71],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -152,6 +154,7 @@ export type Account = {
   homes: number[];
 };
 export type State = {
+  match?:Match;
   busted?:number;
   invite?: Invitation;
   events?: VillaEvent[];
