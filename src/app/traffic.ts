@@ -71,6 +71,7 @@ export function traffic(
     chase: boolean,
     riding: boolean,
     race?:Race,
+    closures:Body[]=[],
   ) {
     if (
       parked.x !== park.position.x ||
@@ -132,7 +133,11 @@ export function traffic(
     const contacts = all.filter(b => b.inv && b.z < mountain+16).map(b => ({
       b, nearby: obstacles.filter(r=>Math.abs(r.x-b.x)<16 && Math.abs(r.z-b.z)<16)
     }));
-    const edges=all.filter(b=>b.inv && b.vehicle && b.z<-120 && (b.z>forestCenter-20 || b.z<mountain)).map(b=>({b,near:barriers.filter(r=>Math.abs(r.z-b.z)<26 && Math.abs(r.x-b.x)<16)}));
+    const edges=all.filter(b=>b.inv && (b.vehicle || b===player) && b.z< -78 && (b.z>forestCenter-20 || b.z<mountain)).map(b=>{
+      const near=barriers.filter(r=>Math.abs(r.z-b.z)<26 && Math.abs(r.x-b.x)<16);
+      for(const r of closures)if(Math.abs(r.z-b.z)<32 && Math.abs(r.x-b.x)<32)near.push(r);
+      return {b,near};
+    });
     let impact = 0;
     const steps = Math.max(1, Math.ceil(dt * 150)),
       h = dt / steps;

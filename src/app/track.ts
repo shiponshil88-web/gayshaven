@@ -1,8 +1,8 @@
 import * as T from "three";
-import { at, length, defaults, type Tune } from "./circuit";
+import { localAt as at, trackX, trackZ, length, defaults, type Tune } from "./circuit";
 import { box, sign, group, material } from "./city";
 export function buildTrack(scene: T.Scene, rails: number[][]) {
-  const g = group(scene, 0, 9, 0),
+  const g = group(scene, trackX, 9, trackZ),
     batches = new Map<string, T.Matrix4[]>();
   function piece(
     color: string,
@@ -21,7 +21,7 @@ export function buildTrack(scene: T.Scene, rails: number[][]) {
       .setPosition(x, y, z);
     if (!batches.has(color)) batches.set(color, []);
     batches.get(color)!.push(m);
-    if (solid) rails.push([x, z, w, d, a]);
+    if (solid) rails.push([x+trackX, z+trackZ, w, d, a]);
   }
   const white = "#faf8e9",
     dark = "#181d26",
@@ -54,7 +54,7 @@ export function buildTrack(scene: T.Scene, rails: number[][]) {
     stripe(-9, 9, 0.047, road);
     for (const side of [-1, 1]) {
       const pit = side === 1 && p.x < 70 && p.z < -513 && p.z > -672;
-      const gap = side === -1 && p.x < 75 && Math.abs(p.z + 462) < 10;
+      const gap = side === -1 && p.x < 75 && Math.abs(p.z + 530) < 9;
       const open = gap || (pit && Math.abs(p.z + 590) > 46);
       if (open) continue;
       stripe(7.25 * side, 7.44 * side, 0.061, white);
@@ -87,22 +87,61 @@ export function buildTrack(scene: T.Scene, rails: number[][]) {
   );
   surface.receiveShadow = true;
   g.add(surface);
-  piece(road, 31, 0.02, -462, 53, 0.05, 14);
-  for (let x = 9; x < 54; x += 7) piece(white, x, 0.063, -462, 3, 0.01, 0.16);
-  for (const k of [-1, 1]) {
-    piece(white, 30, 0.063, -462 + 6.5 * k, 50, 0.01, 0.2);
-    piece("#707786", 10, 1.38, -462 + 10 * k, 0.15, 2.76, 0.15);
-    sign(
-      g,
-      "Racing Circuit  " + (k > 0 ? "→" : "←"),
-      10,
-      2.65,
-      -462 + 10 * k,
-      7,
-      k > 0 ? 0 : Math.PI,
-      true,
-    );
+  // Solid perimeter in short sections for the traffic collision broad phase.
+  const wall=(x:number,z:number,span:number,a:number)=>{
+    const count=Math.ceil(span/14),size=span/count;
+    for(let i=0;i<count;i++){
+      const offset=(i+.5)*size-span/2;
+      const u=x+offset*Math.sin(a),v=z+offset*Math.cos(a);
+      piece('#444e5c',u,4,v,1,8,size+.05,a,true);
+      piece(dark,u,4,v,1.65,8.5,.7,a);
+      piece(red,u,6.8,v,1.08,.56,size,a);
+      for(const y of [8.1,9,9.9])piece('#bcc2c8',u,y,v,.15,.11,size,a);
+      for(let k=-6;k<=6;k++)piece('#667481',u+k*size/13*Math.sin(a),9,v+k*size/13*Math.cos(a),.09,2,.09,a);
+    }
+  };
+  wall(32,-723,374,0);wall(32,-446,152,0);wall(294,-640,540,0);
+  for(const z of [-910,-370])wall(163,z,263,Math.PI/2);
+  // Sections face the straights; aisles divide the seat banks.
+  for(const side of [-1,1])for(const z of [-849,-777,-705,-633,-561,-489,-417]){
+    if(side<0&&Math.abs(z+530)<46)continue;
+    const back=side<0?34:292;
+    for(let row=0;row<10;row++){
+      const x=back-side*(15-row*1.4),h=1.1+row*.86;
+      piece('#747e88',x,h/2,z,1.41,h,66,0,row===0);
+      for(let bank=0;bank<6;bank++){
+        const v=z+(bank-2.5)*11;
+        const color=(bank+Math.floor(row/4))%3===0?white:side<0?'#b92136':'#205794';
+        piece(color,x,h+.2,v,.85,.38,9.8);
+        for(let seat=0;seat<10;seat++)piece(color,x+side*.41,h+.6,v+seat-4.5,.14,.6,.87);
+      }
+    }
+    piece(dark,back-side*7,14,z,17,.5,67);
+    piece(lime,back-side*15.5,14,z,.16,.23,66);
+    for(const end of [-31,0,31])piece('#353f51',back,7,z+end,.45,14,.45);
   }
+  for(const x of [51,272])for(const z of [-884,-738,-600,-396]){
+    piece('#566575',x,12,z,.72,24,.72,0,true);
+    piece(dark,x,24,z,1.1,4,10);
+    for(let i=-3;i<=3;i++)for(const y of [22.9,24,25.1])
+      piece('!#fff1ce',x+(x<100?.58:-.58),y,z+1.3*i,.22,.91,1.08);
+  }
+  for(const z of [-536,-522])piece(dark,32,3,z,2.1,6,1.5,0,true);
+  piece(dark,32,5.7,-529,2.4,1.7,15);
+  sign(g,'02  /  PIT ENTRY',30.75,5.7,-529,12,-Math.PI/2);
+  sign(g,'EXIT  /  ITTIHAD',33.25,5.7,-529,12,Math.PI/2);
+  const gate=group(g,32,0,-529);
+  box(gate,white,0,.94,0,.32,.37,12.6);
+  for(let i=-6;i<=6;i+=2)box(gate,red,0,.94,i,.36,.39,.86);
+  const lamp=box(g,red,31,3,-522,.6,.6,.6);
+  let opening=0;
+  const updateGate=(x:number,z:number,dt:number)=>{
+    const near=Math.hypot(x-trackX-32,z-trackZ+529)<32;
+    opening=T.MathUtils.clamp(opening+(near?3:-1)*dt,0,1);
+    gate.position.y=3.6*opening;
+    lamp.material=material(opening>.65?lime:'!#ff3923');
+    return opening<.65;
+  };
   piece(road, 79, 0.02, -592, 14, 0.05, 164);
   piece(road, 90, 0.02, -590, 13, 0.05, 54);
   for (let z = -666; z < -515; z += 6)
@@ -151,6 +190,7 @@ export function buildTrack(scene: T.Scene, rails: number[][]) {
     mesh.castShadow = mesh.receiveShadow = true;
     g.add(mesh);
   }
+  return updateGate;
 }
 export function modify(g: T.Group, i: number, t?: Tune) {
   if (!t) return g;

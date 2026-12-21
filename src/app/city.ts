@@ -1,3 +1,5 @@
+import {bridge,routeClearance} from "./bridge";
+import {terrainHeight} from "./shared";
 import {streets} from './roads';
 import {vegetation} from './vegetation';
 import {surface} from './surfaces';
@@ -411,7 +413,7 @@ export function city(scene: T.Scene) {
     terrain.translate(column, 0, top - 250);
     const a = terrain.attributes.position;
     for (let i = 0; i < a.count; i++)
-      a.setY(i, height(a.getX(i), a.getZ(i)) - 0.03);
+      a.setY(i, terrainHeight(a.getX(i), a.getZ(i)) - 0.03);
     terrain.computeVertexNormals();
     const ground=new T.Mesh(terrain,green);
     ground.receiveShadow=true;
@@ -446,6 +448,43 @@ export function city(scene: T.Scene) {
   }
   const sidewalks=streets(scene);
   passes(scene,fixed,rails);
+  bridge.forEach((line,k)=>{
+    for(let i=1;i<line.length;i++){
+      const p=line[i-1],q=line[i];
+      const beam=(s:number,c:string,h:number,w:number,t:number,solid=false)=>{
+        const [x,z]=p.edge(s*p.half),[u,v]=q.edge(s*q.half);
+        const a=Math.atan2(u-x,v-z),len=Math.hypot(u-x,v-z),rise=q.lift-p.lift;
+        const mesh=box(fixed,c,(x+u)/2,9+h+(p.lift+q.lift)/2,(z+v)/2,w,t,Math.hypot(len,rise)+.13);
+        mesh.rotation.set(-Math.atan2(rise,len),a,0,'YXZ');
+        if(solid)rails.push([(x+u)/2,(z+v)/2,w,len+.2,a]);
+      };
+      if(k===2){
+        beam(0,'#646f80',-.63,p.half*2,1.22);
+        if(i%14===0&&p.lift>1.4){
+          box(fixed,'#9099a5',p.x,9+p.lift/2,p.z,3,p.lift,2.8).rotation.y=p.yaw;
+          box(fixed,'#545d69',p.x,9+p.lift-1.7,p.z,11,1.3,2.8).rotation.y=p.yaw;
+        }
+      }
+      for(const s of [-1,1]){
+        const [x,z]=p.edge(s*p.half);
+        if(k!==2 && (x> -5.55 || bridge[1-k].some(v=>Math.hypot(v.x-x,v.z-z)<v.half+.25)))continue;
+        beam(s,'#c2cad4',.78,.25,.44,true);
+        beam(s,'#525965',.21,.38,.34);
+        if(i%2===0){
+          box(fixed,'#566173',x,9.55+p.lift,z,.2,1.05,.2);
+          box(fixed,'!#ffcb56',x,10.1+p.lift,z,.22,.12,.22);
+        }
+      }
+    }
+  });
+  // Finish the partial highway rail up to the northbound slip lane.
+  rails.push([-5.55,-426,.17,24]);
+  b('#a8a9b3',-5.55,.77,-426,.17,.28,24);
+  for(let z=-437;z<=-414;z+=5)b('#696979',-5.6,.42,z,.1,.84,.1);
+  street('← Kanti Palace · Sasrutha Hils',-10,-422,9);
+  street('Sasrutha Hils · Kanti Palace →',-10,-558,9);
+  street('Highway via bridge',-63,-151,7);
+  street('Racing Circuit ↑',185,88,8);
   for(let z=-60;z<=60;z+=24)
     for(let j=-90;j<=90;j+=30)if(j && Math.abs(j)<90)lamp(j,z+5.5);
   street("← Cinema", -136,104,6);
@@ -467,7 +506,7 @@ export function city(scene: T.Scene) {
   for (let z = forestCenter + 2; z < 205; z += 32)
     if (z < -161 || z > -60)
       for (const s of [-1, 1]) {
-        if(s===1 && z===-462)continue;
+        if(s<0 && z>=-542 && z<=-430)continue;
         if(s!==1 || Math.abs(z-fuelZ)>12) lamp(s * 6, z);
         if (
           z <= -177 &&
@@ -855,7 +894,7 @@ export function city(scene: T.Scene) {
   const plants=vegetation(scene);
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
-    if((Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57) || (x>5 && Math.abs(z+462)<10) || (x>43 && x<280 && z< -371 && z> -896)){
+    if((Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57) || routeClearance(x,z) || (x>188 && x<460 && z< -85 && z> -636) || (x>165 && x<210 && z> -261 && z<104)){
       // Consume the same height, crown and colour draws as the displaced tree.
       rand();if(rand()>.72)rand();
       return;

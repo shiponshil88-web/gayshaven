@@ -1,3 +1,4 @@
+import {inArena,trackZ} from "./circuit";
 import {
   at,
   delta,
@@ -31,7 +32,7 @@ export class Championship {
       b.lane = (i - 1) * 4;
       m.rows.push({ id: "cpu" + i, name: names[i], meters: b.meters });
     });
-    m.rows.slice(0, count).forEach((r, i) => (r.meters = -590 - gridSpot(i).z));
+    m.rows.slice(0, count).forEach((r, i) => (r.meters = trackZ - 590 - gridSpot(i).z));
   }
   tick(
     players: Peer[],
@@ -105,7 +106,7 @@ export class Championship {
       });
     }
     const traffic = players
-      .filter((v) => v.drive && v.x > 43 && v.z < -375 && v.z > -900)
+      .filter((v) => v.drive && inArena(v.x,v.z))
       .map((v) => {
         const t = locate(v),
           line = at(t.s);

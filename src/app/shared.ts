@@ -1,3 +1,5 @@
+import {bridgeLift} from "./bridge";
+import {trackX,trackZ} from "./circuit";
 import type {Tune,Circuit} from "./circuit";
 import {sx,sz,type Match} from "./football";
 export const skin = [
@@ -40,6 +42,7 @@ export const mountain = 56 - 6000, northEdge = mountain - 2000;
 export const dealer = -71, gym = 124, fuelStation = 24, fuelZ = -238, hospital = 27, cinemaX = -145;
 export const station = 122, districtZ = 165;
 export const cellX = (index: number) => station - 9 + index * 6;
+export const fillSeconds=10, cityUnits=6;
 export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
 export const towerX = -25, towerZ = 143, roofY = 85;
 export const mallX = 309, mallZ = 36;
@@ -63,7 +66,7 @@ export const places: [string, number, number][] = [
   ["Ittihad Square Park", parkX, parkZ+45],
   ["Football Stadium",sx,sz+71],
   ["Ahsan Mall",mallX,mallZ+41],
-  ["Racing Circuit",80,-575],
+  ["Racing Circuit",trackX+80,trackZ-575],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -124,7 +127,8 @@ export function nearPass(x:number,z:number){
   const p=passProfile(z,Math.sign(x));
   return Math.abs(x)<16 || Math.abs(x-p.x)<18*p.scale;
 }
-export function height(x: number, z: number) {
+export function height(x:number,z:number){return terrainHeight(x,z)+bridgeLift(x,z);}
+export function terrainHeight(x: number, z: number) {
   const hill = Math.min(9, Math.max(0, (-z - 60) * 0.3));
   if (z >= mountain || Math.abs(x)<=8) return hill;
   const fade = Math.min(1, (mountain-z)/350);

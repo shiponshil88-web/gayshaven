@@ -1,6 +1,7 @@
 "use client";
 import {Garage,Tuning,RacePanel} from './motorsport';
-import {path,at} from './circuit';
+import {path,at,trackX,trackZ,inArena} from './circuit';
+import {bridgeMap,closures} from './bridge';
 import {CarFront,Flag} from 'lucide-react';
 import {sx,sz,atStadium,sides} from "./football";
 import masculine from "./masculine.webp";
@@ -96,7 +97,8 @@ function Portrait({ look: l }: { look: Look }) {
       }
       ctx.putImageData(img, 0, 0);
     };
-    im.src = (l.body?feminine:masculine).src;
+    const source=l.body?feminine:masculine;
+    im.src = source.width>1 ? source.src : `/avatar-${l.body?'f':'m'}.webp`;
     return () => {
       gone = true;
     };
@@ -757,7 +759,7 @@ export default function Page() {
             {menu==='tuning'&&state&&<Tuning state={state} send={send} close={close}/>}
             {["book", "intro"].includes(menu) && (
               <>
-                <p>Racing Circuit · Take the highway exit past the fuel station. Press G for your garage, R for a two-lap race or I to invite drivers near the gantry. Enter the pit bay on the right to tune.</p>
+                <p>Racing Circuit · Take the road beside Ittihad Square Park and follow it to the pit gate. Press G for your garage, R for a two-lap race or I to invite drivers near the gantry. Enter the pit bay on the right to tune.</p>
                 {book.map((v) => (
                   <p key={v}>{v}</p>
                 ))}
@@ -889,7 +891,7 @@ export default function Page() {
                 <p>
                   Select a waypoint to follow on the GPS. Select it again to
                   clear. Take either side road around the palace for the
-                  northbound highway.
+                  northbound highway. During a pursuit, take the west bridge 200 m past the Fuel Station to return to Kanti Palace.
                 </p>
               </>
             )}
@@ -1023,7 +1025,13 @@ function Gps({
   if(goal?.[1]===mallX && z>=-100 && Math.abs(x-mallX)>20){
     wx=z<85 && x<170?96:mallX; wz=96;
   }
-  if(goal?.[0]==='Racing Circuit'&&z< -146&&x<54){wx=Math.abs(z+462)>10?0:64;wz=-462;}
+  if(goal?.[0]==='Racing Circuit'){
+    if(inArena(x,z)){wx=goal[1];wz=goal[2];}
+    else if(x>155&&x<195&&z<90){wx=z< -222?212:175;wz=-250;}
+    else if(z>=-100){wx=175;wz=96;}
+    else if(z< -149){wx=0;wz=-142;}
+    else {wx=bypass;wz=-94;}
+  }
   const scale = Math.min(
     1,
     (r * 0.82) / Math.max(1, Math.hypot(wx - x, wz - z)),
@@ -1046,16 +1054,25 @@ function Gps({
           fill="#665444"
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
-          <path d="M0 -462H64 M64 -519L80 -543V-641L64 -664"/>
+          <path d="M175 96V-226A24 24 0 0 1 199 -250H224"/>
+          <g transform={`translate(${trackX} ${trackZ})`}>
+          <path d="M32 -536V-910H294V-370H32V-522" stroke="#bdc1d2" strokeWidth="2"/>
+          <path d="M64 -519L80 -543V-641L64 -664"/>
           <polyline points={path} strokeWidth="13"/>
           <path d="M55 -590H73" stroke="white" strokeWidth="3"/>
           <rect x="86" y="-598" width="10" height="16" stroke="none" fill="#cbff43"/>
+          </g>
           {state.circuit?.bots.map((b,i)=>{const v=at(b.meters,b.lane);return <circle key={i} cx={v.x} cy={v.z} r={2} stroke="none" fill="#ff7755"/>})}
           <path d={`M0 ${fuelZ}H${fuelStation+11}`}/>
           <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 96V215 M48 96V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M95 184H${station+14}`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}
+        </g>
+        <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+          {bridgeMap.map((points,i)=><polyline key={i} points={points} stroke={state.me.wantedUntil?'#caff48':'#a4adbf'} strokeWidth="10"/>)}
+          <path d="M-54 -159V-142" stroke="#a4adbf" strokeWidth="9"/>
+          {state.me.wantedUntil&&closures.map(v=><path key={v} d={`M-8 ${v}h16`} stroke="#ff3b49" strokeWidth="5"/>)}
         </g>
         <path d={passPath} stroke="#737786" fill="none" strokeWidth="9" />
         <g transform={`translate(${mallX},${mallZ})`}>
@@ -1073,7 +1090,7 @@ function Gps({
           </g>
           {state.match&&<circle cx={state.match.ball.x} cy={state.match.ball.z} r={r*.025} fill="white"/>}
         </g>
-        {[["Racing Circuit",80,-606],["Tuning",108,-590],["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+        {[["Racing Circuit",trackX+80,trackZ-606],["Tuning",trackX+108,trackZ-590],["Pit gate",192,-261],["Kanti Bridge",-116,-350],["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
           <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
         ))}
         {places.map(([n, u, v]) => (

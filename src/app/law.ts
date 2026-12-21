@@ -1,4 +1,4 @@
-import {cellX, fuelStation, fuelZ, highway, type Account, type Peer} from './shared';
+import {cellX, fuelStation, fuelZ, fillSeconds, cityUnits, type Account, type Peer} from './shared';
 
 // Only deadlines and sentence progress belong in the saved account. Contact
 // streaks are session-local and break if a simulation stops reporting.
@@ -22,8 +22,8 @@ export function lawTick(m:Account,p:Position,act:unknown,now:number,log:ContactL
   }
   if(m.wantedUntil){
     if(now>=m.wantedUntil){delete m.wantedUntil; log.length=0; return 'Police evaded';}
-    if(highway(p.x,p.z) || !Array.isArray(tokens)){log.length=0;return '';}
-    for(let i=0;i<3;i++){
+    if(!Array.isArray(tokens)){log.length=0;return '';}
+    for(let i=0;i<cityUnits;i++){
       const token=tokens[i], previous=log[i];
       if(!Number.isSafeInteger(token)||token<=0){delete log[i];continue;}
       if(!previous || previous.token!==token || now-previous.last>750) log[i]={token,since:now,last:now};
@@ -39,7 +39,7 @@ export function lawTick(m:Account,p:Position,act:unknown,now:number,log:ContactL
   if(act==='sidewalk' && p.drive){m.wantedUntil=now+120000;return 'Police pursuit · Pedestrians hit';}
   if(!m.fillUntil){
     if(act==='fuel' && m.car && !p.ride && Math.hypot(p.x-fuelStation,p.z-fuelZ)<13){
-      m.fillUntil=now+30000;return 'Filling tank';
+      m.fillUntil=now+fillSeconds*1000;return 'Filling tank';
     }
     return '';
   }

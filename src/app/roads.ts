@@ -1,3 +1,4 @@
+import {bridge} from "./bridge";
 import * as T from 'three';
 import {height,forestCenter,fuelZ} from './shared';
 import {surface} from './surfaces';
@@ -102,7 +103,7 @@ export function streets(scene:T.Scene){
   junction(0,-94,11,cross);
   for(const side of [-1,1]){
     const inward=side===1?2:0;
-    junction(side*54,-142,17,[inward,1],false);
+    junction(side*54,-142,17,side<0?[inward,1,3]:[inward,1],false);
     junction(side*54,-94,11,[inward,3],false);
     junction(side*96,-60,11,[inward,1]);
     for(const z of [-36,-12,12,36,60])junction(side*96,z,10,[inward,1,3]);
@@ -133,6 +134,7 @@ export function streets(scene:T.Scene){
     }
     run(vertical?axis:cursor,vertical?cursor:axis,end,vertical,walk);
   }
+  junction(175,96,12,[0,2,3]);
   line(-142,-54,54,false,false);line(-94,-54,54,false);
   for(const side of [-1,1]){
     line(side*54,-142,-94,true,false);line(side*96,-60,96,true);
@@ -148,13 +150,35 @@ export function streets(scene:T.Scene){
   for(const x of [-357,-127])line(x,96,184,true,false);
   line(184,-357,-127,false,false);line(184,95,136,false,false);
   flush();
+  // West of Ittihad Square: approach the pit gate on the hill's natural grade.
+  run(175,-226,84,true,false);
+  const access:Path=(t,o)=>[199-(24+o)*Math.cos(t*halfPi),-226-(24+o)*Math.sin(t*halfPi)];
+  band(access,asphalt,32,38,-5,5,.057);center(access,38,true);
+  for(const s of [-1,1])edge(access,32,38,s,false);
+  run(199,-250,217,false,false);
+  bridge.forEach((line,k)=>{
+    for(let i=1;i<line.length;i++){
+      const p=line[i-1],q=line[i],len=Math.hypot(p.x-q.x,p.z-q.z);
+      const ribbon=(mat:T.Material,side:number,a:number,b:number,y:number)=>strip(mat,1,len,t=>{
+        const v=t?q:p;
+        return [v.edge(side*v.half+a),v.edge(side*v.half+b)];
+      },y);
+      strip(asphalt,1,len,t=>{const v=t?q:p;return [v.edge(-v.half),v.edge(v.half)]},.061+k*.004);
+      if(k!==2&&(p.x> -10||p.x< -55))continue;
+      if(i%4<2)ribbon(yellow,0,-.1,.1,.095);
+      for(const s of [-1,1])ribbon(white,s,-s*.62,-s*.45,.094);
+    }
+  });
+  flush();
   // Highway entry and the forest turnout. The through lane stays straight for races.
   for(let z=-161;z>forestCenter;){
     const bottom=Math.max(forestCenter,z-300),len=z-bottom;
     const path:Path=(t,o)=>[o,z-t*len];
-    band(path,asphalt,1,len,-5,5,.055);center(path,len);edge(path,1,len,-1,false);
+    band(path,asphalt,1,len,-5,5,.055);center(path,len);
+    for(const [a,b] of [[z,Math.max(bottom,-432)],[Math.min(z,-548),bottom]])
+      if(a>b)edge((t,o)=>[o,a+t*(b-a)],1,a-b,-1,false);
     let cursor=z;
-    for(const [a,b] of [[fuelZ+7,fuelZ-7],[-455,-469],[forestCenter+11,forestCenter]]){
+    for(const [a,b] of [[fuelZ+7,fuelZ-7],[forestCenter+11,forestCenter]]){
       if(a<=bottom||b>=cursor)continue;
       if(a<cursor)edge((t,o)=>[o,cursor+t*(a-cursor)],1,cursor-a,1,false);
       cursor=b;

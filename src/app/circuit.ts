@@ -37,10 +37,13 @@ export function sanitize(i: number, v: Record<string, unknown>) {
   return t;
 }
 export const current = (m: Account) => m.variant ?? (m.suv ? 4 : 0);
+// Track geometry stays in its original local frame. All gameplay uses world metres.
+export const trackX = 160, trackZ = 280;
+export const inArena = (x:number,z:number) => x>=trackX+32 && x<=trackX+294 && z>=trackZ-910 && z<=trackZ-370;
 export const inBay = (p: Point) =>
-  Math.abs(p.x - 91) < 4.2 && Math.abs(p.z + 590) < 5;
+  Math.abs(p.x - trackX - 91) < 4.2 && Math.abs(p.z - trackZ + 590) < 5;
 export const nearLine = (p: Point) =>
-  Math.abs(p.x - 68) < 16 && Math.abs(p.z + 590) < 38;
+  Math.abs(p.x - trackX - 68) < 16 && Math.abs(p.z - trackZ + 590) < 38;
 type Point = { x: number; z: number };
 const knots = [
   [64, -590],
@@ -97,7 +100,11 @@ export const path = samples
   .filter((_, i) => i % 4 === 0)
   .map((p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`)
   .join(" ");
-export function at(distance: number, lane = 0) {
+export function at(distance:number, lane=0) {
+  const p = localAt(distance,lane);
+  return {x:p.x+trackX,z:p.z+trackZ,a:p.a};
+}
+export function localAt(distance: number, lane = 0) {
   const s = ((distance % length) + length) % length;
   let lo = 0,
     hi = samples.length - 1;
@@ -123,8 +130,8 @@ export function locate(p: Point) {
   for (let i = 1; i < samples.length; i++) {
     const u = samples[i - 1],
       v = samples[i],
-      x = p.x - u.x,
-      z = p.z - u.z;
+      x = p.x - trackX - u.x,
+      z = p.z - trackZ - u.z;
     if (x * x + z * z > d + 30) continue;
     const dx = v.x - u.x,
       dz = v.z - u.z,
@@ -140,7 +147,7 @@ export function locate(p: Point) {
 export const delta = (s: number) => s - Math.round(s / length) * length;
 export const laps = 2;
 export function gridSpot(i: number) {
-  return { x: 64 + [-4, 0, 4][i % 3], z: -584 + 8 * Math.floor(i / 3), a: 0 };
+  return { x: trackX + 64 + [-4, 0, 4][i % 3], z: trackZ - 584 + 8 * Math.floor(i / 3), a: 0 };
 }
 export type Entry = {
   id: string;

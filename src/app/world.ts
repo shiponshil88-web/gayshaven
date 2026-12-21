@@ -1,3 +1,5 @@
+import {inArena} from "./circuit";
+import {fillSeconds} from "./shared";
 import {buildTrack,modify} from './track';
 import {at,defaults,delta,gridSpot,inBay,length,locate,nearLine,stamp} from './circuit';
 import {contact} from './physics';
@@ -6,7 +8,7 @@ import {mallFloor} from "./mall";
 import {actions,atStadium,duration,formation,sides,sx,sz} from './football';
 import {animateFootball,ballView} from './stadium';
 import {Race,grid,racers} from './race';
-import {patrol} from "./pursuit";
+import {patrol,roadblocks} from "./pursuit";
 import { traffic } from "./traffic";
 import { body } from "./physics";
 import * as T from "three";
@@ -192,13 +194,15 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i%5])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
-  buildTrack(scene,land.rails);
+  const updateGate=buildTrack(scene,land.rails);
+  let gateClosed=true;
   const pack=[1,2,3].map(i=>vehicle(scene,i));
   let bay=false,onGrid=0,lap=0,lapStart=0,prevS=0,meters=0,lastLap=0,bestLap=0;
   const drawBall=ballView(scene);
   let teamAvatar:T.Group|undefined,kit='',joined=0,keeper=false;
   let race:Race|undefined;
   const rivals=racers.map((_,i)=>{const g=vehicle(scene,i+1);g.visible=false;return g;});
+  const blockade=roadblocks(scene);
   const pursue=patrol(scene,land.blocked);
   const struck=new Set<object>();
   let sentence=0, stage=-1, escapeRetry=0, filling=0;
@@ -210,7 +214,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       const account=ui.state().me;
       if(!pos.drive || account.wantedUntil || account.fillUntil || account.jail) return;
       struck.add(pedestrian);
-      if(struck.size===3){
+      if(struck.size>=2){
         ui.send({act:"sidewalk"});
         struck.clear();
       }
@@ -548,13 +552,14 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if(jail && (jail.stage || abs(x-cellX(jail.cell))>2.5 || z<154.55 || z>159.5))return false;
     const r = pos.drive ? (ui.state().me.suv ? 1.22 : 1.06) : 0.36;
     if (
-      abs(x) > (z < mountain || z > -145 ? 825 : 290) ||
+      abs(x) > (z < mountain || z > -145 ? 825 : x>0 && z>=-645 ? 470 : 290) ||
       z > 238 ||
       z < northEdge
     )
       return false;
     if(pos.drive && abs(x-mallX)<22.6 && abs(z-mallZ)<32.6)return false;
     if(pos.drive && Math.hypot(x-towerX,z-towerZ)<13.7)return false;
+    if(gateClosed && abs(x-192)<r+.2 && abs(z+249)<7)return false;
     return !land.blocked(x, z, r);
   }
   function loop(t: number) {
@@ -772,6 +777,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       return {...sample,...base,id:'cpu'+i,speed:b.speed,drive:true,ride:'',team:0,hp:100,shot:0};
     });
     if(staged)actor.inv=0;
+    const wanted=!!s.me.wantedUntil && now+t-received<s.me.wantedUntil;
+    const closures=blockade(wanted,t);
+    gateClosed=updateGate(pos.x,pos.z,dt);
     const impact = simulate(
       actor,
       parked,
@@ -781,7 +789,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       valid,
       (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
       !!pos.ride || pos.rooftop,
-      race,
+      race,closures,
     );
     for(const [i,g] of rivals.entries()){
       g.visible=race?.tier===i;
@@ -822,7 +830,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
     }
     const target=pos.ride ? body(pos.x,pos.z,big?"suv":"car",pos.a) : actor;
-    pos.contacts=pursue(target,!!s.me.wantedUntil && now+t-received<s.me.wantedUntil,dt,t);
+    pos.contacts=pursue(target,wanted,dt,t);
     if (!pos.drive) {
       pos.park.x = parked.position.x;
       pos.park.z = parked.position.z;
@@ -1141,7 +1149,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (near(fuelStation, fuelZ, 12)) {
       if (s.me.wantedUntil) hint="Lose the police before refueling";
       else if(pos.ride) hint="Driver only";
-      else if (s.me.car) prompt("Shuhaib · Fill tank · 30 s · 20 CC", "fuel");
+      else if (s.me.car) prompt(`Shuhaib · Fill tank · ${fillSeconds} s · 20 CC`, "fuel");
       else hint = "Buy a car first";
     }
     if (near(10, 163)) prompt("Eat · 5 CC", "food");
@@ -1286,11 +1294,13 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if(!race && !pos.ride && near(fuelStation,fuelZ,13)){
       hint+='\nRace to Poop Elisha Forest · '+racers.map((r,i)=>`${i+1} · ${r.name} (${r.level})`).join('   ');
     }
+    if(wanted && z< -152 && z> -566 && x> -8 && x<43)
+      hint="Highway closed · Take the west bridge to Kanti Palace";
     if(race){
       const gap=Math.round(race.rival.z-z);
       hint=`Tier ${race.tier+1} · ${race.driver.name}  /  Poop Elisha Forest  /  X · Cancel\n`+(race.time<0?`Starting in ${Math.ceil(-race.time)}`:`${Math.round(abs(speed)*3.6)} km/h   ·   ${Math.max(0,Math.round(z-forestCenter))} m left   ·   ${abs(gap)} m ${gap>=0?'ahead':'behind'}   ·   ${race.time.toFixed(1)} s`);
     }
-    if(x>40&&x<280&&z< -370&&z> -900){
+    if(inArena(x,z)){
       zone=inBay(pos)?'Tuning Bay':'Racing Circuit';
       const track=locate(pos);
       if(pos.drive&&track.d<=9.6&&!staged){
