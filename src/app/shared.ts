@@ -40,7 +40,7 @@ export const forestCenter = 56 - 5000, forest = forestCenter + 128;
 export const inForest = (z: number) => z <= forest && z >= forest - 380;
 export const mountain = 56 - 6000, northEdge = mountain - 2000;
 export const dealer = -71, gym = 124, fuelStation = 24, fuelZ = -238, hospital = 27, cinemaX = -145;
-export const station = 122, districtZ = 165;
+export const station = 139, districtZ = 165, stationRoad = 184, southRoad = 226;
 export const cellX = (index: number) => station - 9 + index * 6;
 export const fillSeconds=10, cityUnits=6;
 export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
@@ -61,7 +61,7 @@ export const places: [string, number, number][] = [
   ["Poop Elisha Forest", 0, forestCenter],
   ["Hospital", hospital, 91],
   ["Cinema", cinemaX, districtZ+12],
-  ["Police Station", station, districtZ+14],
+  ["Police Station", station, stationRoad-6],
   ["Qasim Real Estates", towerX, towerZ+14],
   ["Ittihad Square Park", parkX, parkZ+45],
   ["Football Stadium",sx,sz+71],

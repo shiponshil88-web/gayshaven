@@ -36,34 +36,36 @@ interface UI {
   sensitivity: () => number;
   info: (hint: string, zone: string, clock: string) => void;
 }
+export type Quality="Low"|"Medium"|"High";
 export type Engine = ReturnType<typeof start>;
 export function start(root: HTMLDivElement, ui: UI, spawn: number) {
-  const scene = new T.Scene(),
-    renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }),
-    cam = new T.PerspectiveCamera(75, 1, 0.035, 1150),
-    canvas = renderer.domElement;
-  root.replaceChildren(canvas);
-  renderer.toneMapping=T.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.03;
-  renderer.outputColorSpace=T.SRGBColorSpace;
-  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-  const post=output(renderer,scene,cam);
+  const scene = new T.Scene(), cam = new T.PerspectiveCamera(75, 1, 0.035, 1150);
+  const saved=localStorage.ghQuality;
+  let quality:Quality=saved==='Low'||saved==='Medium'?saved:'High';
+  function createRenderer(){
+    const gl=new T.WebGLRenderer({antialias:quality!=='Low',preserveDrawingBuffer:true});
+    gl.toneMapping=T.ACESFilmicToneMapping;
+    gl.toneMappingExposure=1.03;
+    gl.outputColorSpace=T.SRGBColorSpace;
+    gl.shadowMap.type=T.PCFShadowMap;
+    root.replaceChildren(gl.domElement);
+    return gl;
+  }
+  let renderer=createRenderer(), canvas=renderer.domElement;
+  let post:ReturnType<typeof output>;
+  let fps=0,frames=0,sampleTime=performance.now();
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
     post?.resize();
     cam.aspect = innerWidth / innerHeight;
     cam.updateProjectionMatrix();
   }
-  resize();
   const sun = new T.DirectionalLight(0xffe1bc, 2),
     ambient = new T.HemisphereLight(0xc4dbff, 0xb18d73, 1),
     rim = new T.DirectionalLight(0xb4d5ff,.3),
     headlamp = new T.PointLight(0xffeaca, 12, 23);
   rim.position.set(-.7,.45,.75);
   scene.add(sun, sun.target, ambient, rim, headlamp, cam);
-  renderer.shadowMap.enabled=true;
-  // r187 maps the removed PCFSoftShadowMap to radius-filtered PCF.
-  renderer.shadowMap.type=T.PCFShadowMap;
   sun.castShadow=true;
   sun.shadow.mapSize.set(2048,2048);
   Object.assign(sun.shadow.camera,{left:-66,right:66,top:66,bottom:-66,near:1,far:460});
@@ -76,9 +78,41 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   let lastShadow=-Infinity;
   const fog = (scene.fog = new T.Fog(0xd3b7af, 34, 620));
   const land = city(scene),
-    cab = cockpit(scene, renderer),
-    skyBox = sky(scene),
-    environment=reflections(renderer,scene,skyBox.dome);
+    cab = cockpit(scene), skyBox = sky(scene);
+  let environment=reflections(renderer,scene,skyBox.dome);
+  function configure(){
+    const low=quality==='Low', high=quality==='High';
+    renderer.setPixelRatio(low?1:Math.min(devicePixelRatio,high?2:1.35));
+    renderer.shadowMap.enabled=!low;
+    sun.castShadow=!low;
+    sun.shadow.needsUpdate=true;
+    cam.far=low?700:high?1150:930;
+    // Keep the original sky inside the shorter frustum.
+    skyBox.stars.scale.setScalar(cam.far/1150);
+    skyBox.stars.geometry.setDrawRange(0,low?245:high?980:600);
+    post=high?output(renderer,scene,cam):undefined;
+    resize();
+  }
+  configure();
+  function setQuality(next:Quality){
+    if(next===quality)return;
+    const replace=(next==='Low')!==(quality==='Low');
+    quality=next;
+    post?.dispose();
+    if(replace){
+      // MSAA is a WebGL context attribute. Swap only the renderer, not the world.
+      canvas.removeEventListener('click',click);
+      canvas.removeEventListener('wheel',wheel);
+      environment.dispose();
+      sun.shadow.dispose();sun.shadow.map=null;
+      renderer.dispose();renderer.forceContextLoss();
+      renderer=createRenderer();canvas=renderer.domElement;
+      canvas.addEventListener('click',click);
+      canvas.addEventListener('wheel',wheel,{passive:false});
+      environment=reflections(renderer,scene,skyBox.dome);
+    }
+    configure();
+  }
   const noon=new T.Color(.69,.82,1.03), sunset=new T.Color(1.12,.48,.24),
     midnight=new T.Color(.014,.025,.072), warm=new T.Color(0xffa16a), daylight=new T.Color(0xfff2da);
   const pos = {
@@ -203,10 +237,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   let race:Race|undefined;
   const rivals=racers.map((_,i)=>{const g=vehicle(scene,i+1);g.visible=false;return g;});
   const blockade=roadblocks(scene);
-  const pursue=patrol(scene,land.blocked);
+  const patrolCars:ReturnType<typeof body>[]=[];
+  const pursue=patrol(scene,land.blocked,patrolCars);
   const struck=new Set<object>();
   let sentence=0, stage=-1, escapeRetry=0, filling=0;
   const simulate = traffic(
+    land.blocks,patrolCars,
     land.rails,
     land.rocks,
     land.sidewalks,
@@ -566,6 +602,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     frame = requestAnimationFrame(loop);
     const dt = clamp((t - last) / 1000, 0, 0.055);
     last = t;
+    frames++;
+    if(t-sampleTime>=500){fps=Math.round(frames*1000/(t-sampleTime));frames=0;sampleTime=t;}
     const s = ui.state(),
       now = s.now,
       me = s.players.find((v) => v.id === s.id),
@@ -789,7 +827,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       valid,
       (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
       !!pos.ride || pos.rooftop,
-      race,closures,
+      race,closures,quality==="Low",
     );
     for(const [i,g] of rivals.entries()){
       g.visible=race?.tier===i;
@@ -942,7 +980,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     const ridge=T.MathUtils.smoothstep(-z,-forestCenter-80,-mountain+240);
     const reach=pos.rooftop?1100:620+370*openSky+110*ridge;
     fog.near=T.MathUtils.damp(fog.near,34+62*openSky+24*ridge,3,dt);
-    fog.far=T.MathUtils.damp(fog.far,reach-64*(1-day)-35*dusk,3,dt);
+    const draw=quality==='Low'?.62:quality==='Medium'?.82:1;
+    fog.far=Math.min(cam.far-12,T.MathUtils.damp(fog.far,draw*(reach-64*(1-day)-35*dusk),3,dt));
     fog.color.copy(noon).lerp(sunset,dusk).lerp(midnight,1-day);
     skyBox.uniforms.horizon.value.copy(fog.color);
     environment.update(angle,day);
@@ -1342,18 +1381,18 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (cab.g.visible) {
       cab.g.position.set(x, ground + eye, z);
       cab.g.rotation.set(rise, a, roll, "YXZ");
-      cab.draw(driver?.speed ?? speed, turn, !!pos.ride, big);
+      cab.draw(renderer,driver?.speed ?? speed, turn, !!pos.ride, big);
     }
     if(post) post.draw(); else renderer.render(scene, cam);
   }
   frame = requestAnimationFrame(loop);
   return {
-    pos,
+    pos, setQuality, get fps(){return fps;},
     equip(variant:number){
       const s=ui.state();
       if(!s.me.garage?.[variant]||!s.me.fuel||pos.ride||pos.rooftop||s.me.jail||s.me.fillUntil||s.me.wantedUntil||race||s.match?.roster[s.id]||s.circuit?.meet?.rows.some(r=>r.id===s.id&&!r.out&&!r.time)||abs(speed)>1||s.players.some(q=>q.ride===s.id||q.id===s.id&&(q.resting||!q.hp)))return 'Stop outside with fuel and leave active events first.';
       if(land.doors.some(d=>abs(pos.x-d.x)<d.w/2&&pos.z<d.z&&pos.z>d.z-d.d))return 'Step outside to spawn.';
-      const occupied=[...bots,...pack,...land.residents,land.showcase].map(g=>g.position);
+      const occupied=[...bots.filter(g=>g.visible),...pack,...land.residents,land.showcase].map(g=>g.position);
       for(const q of s.players)if(q.id!==s.id){occupied.push(new T.Vector3(q.x,0,q.z));if(!q.drive&&q.park)occupied.push(new T.Vector3(q.park.x,0,q.park.z));}
       for(const [u,v] of [[0,0],[0,4],[0,-4],[4,0],[-4,0],[0,8],[0,-8]]){
         const x=pos.x+u*cos(pos.a)+v*sin(pos.a),z=pos.z-u*sin(pos.a)+v*cos(pos.a);

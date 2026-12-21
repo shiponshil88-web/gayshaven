@@ -39,7 +39,7 @@ import {
   hair,
   colors,
   outfits,
-  places, mallX,mallZ,passPath, cinemaX, station, parkX, parkZ, fuelStation, fuelZ,
+  places, mallX,mallZ,passPath, cinemaX, station, stationRoad, southRoad, parkX, parkZ, fuelStation, fuelZ,
   fleet,
   eventTime,
   mountain,
@@ -47,7 +47,7 @@ import {
   State,
 } from "./shared";
 import { localWorld } from "./local";
-import type { Engine } from "./world";
+import type { Engine, Quality } from "./world";
 function Portrait({ look: l }: { look: Look }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -160,6 +160,8 @@ export default function Page() {
     [chat, T] = useState(""),
     [hint, H] = useState(""),
     [notice, N] = useState(""),
+    [quality,setQuality]=useState<Quality>('High'),
+    [showFPS,setShowFPS]=useState(false),
     [sens, Q] = useState(1),
     [playing, P] = useState(false),
     [clock, K] = useState(""),
@@ -224,6 +226,9 @@ export default function Page() {
     let stopped = false,
       timeout = 0;
     const key = (localStorage.ghKey ??= crypto.randomUUID());
+    const saved=localStorage.ghQuality;
+    if(saved==='Low'||saved==='Medium')setQuality(saved);
+    setShowFPS(localStorage.ghFPS==='true');
     I(localStorage.ghPhoto || "");
     setQasim(localStorage.ghQasim || "");
     const local = document.querySelector("[data-local-game]")
@@ -628,7 +633,7 @@ export default function Page() {
           <div className="top">
             <span>
               <MapPin />
-              {zone} · {clock}
+              {zone} · {clock}{showFPS && ` · ${game.current?.fps??0} FPS`}
             </span>
             <button onClick={()=>open('garage')}><CarFront/> Garage <kbd>G</kbd></button>
             <span>
@@ -743,7 +748,7 @@ export default function Page() {
                       book: "Instructions",
                       intro: "Instructions",
                       settings: "Settings",
-                      map: "City map",
+                      map: "Live GPS",
                       chat: "Live chat",
                       coach: "Coach Siraj",
                       qasim: "Qasim Real Estates",
@@ -819,6 +824,18 @@ export default function Page() {
             )}
             {menu === "settings" && (
               <>
+                <section className="graphics">
+                  <strong>Graphics Quality</strong>
+                  <div role="group" aria-label="Graphics Quality">
+                    {(['Low','Medium','High'] as const).map(level=><button key={level} aria-pressed={level===quality} onClick={()=>{
+                      game.current?.setQuality(level);
+                      setQuality(level);localStorage.ghQuality=level;
+                    }}>{level}</button>)}
+                  </div>
+                  <button className="fpsToggle" aria-pressed={showFPS} onClick={()=>{
+                    localStorage.ghFPS=String(!showFPS);setShowFPS(!showFPS);
+                  }}>FPS counter <strong>{showFPS?(playing?`${game.current?.fps??0} FPS`:'On'):'Off'}</strong></button>
+                </section>
                 <label>Mouse sensitivity · {sens.toFixed(1)}</label>
                 <input
                   type="range"
@@ -889,6 +906,7 @@ export default function Page() {
                   ))}
                 </div>
                 <p>
+                  Select a player dot for their name and distance. Edge dots point to players beyond the map. Press Alt to use the minimap.
                   Select a waypoint to follow on the GPS. Select it again to
                   clear. Take either side road around the palace for the
                   northbound highway. During a pursuit, take the west bridge 200 m past the Fuel Station to return to Kanti Palace.
@@ -986,11 +1004,32 @@ function Gps({
   target: number;
   expanded?: boolean;
 }) {
+  const [selected,select]=useState('');
   const lot = target - places.length;
   const goal: [string,number,number] = lots[lot] ? [`Villa ${lot+1}`,lots[lot][0],lots[lot][1]+7] : places[target],
     r = expanded ? 165 : 74;
   const x = pos.x,
     z = pos.z;
+  const radius=r*(expanded?.022:.048), bound=r-3*radius;
+  const occupied=[[0,0]];
+  const markers=state.players.filter(p=>p.id!==state.id).map(p=>{
+    const dx=p.x-x,dz=p.z-z,distance=Math.hypot(dx,dz);
+    const factor=bound/Math.max(bound,Math.abs(dx),Math.abs(dz));
+    const u=dx*factor,v=dz*factor;
+    let a=u,b=v;
+    // Fan out passengers and players sharing a bearing at the map edge.
+    for(let i=1;i<200 && occupied.some(([h,k])=>Math.hypot(h-a,k-b)<radius*3.1);i++){
+      const offset=radius*2.1*Math.sqrt(i);
+      a=Math.max(-bound,Math.min(bound,u+Math.cos(i*2.4)*offset));
+      b=Math.max(-bound,Math.min(bound,v+Math.sin(i*2.4)*offset));
+    }
+    occupied.push([a,b]);
+    const team=state.match?.roster[p.id];
+    const hue=Array.from(p.id).reduce((h,c)=>(h*31+c.charCodeAt(0))%360,0);
+    const color=team?(team.side?'#ff565c':'#529aff'):`hsl(${hue} 94% 67%)`;
+    return {p,cx:x+a,cz:z+b,tx:x+u,tz:z+v,color,edge:factor<1,meters:Math.round(distance)};
+  });
+  const picked=markers.find(m=>m.p.id===selected);
   // Use the nearest bypass to route around the palace, then follow the highway.
   const bypass = x < 0 ? -54 : 54;
   let wx = goal?.[1] ?? x,
@@ -1016,11 +1055,11 @@ function Gps({
     }
   }
   if(goal && (goal[1]===cinemaX || goal[1]===station) && z>=-100){
-    const turn=goal[1]===cinemaX ? -127 : 95;
-    if(z<179 && (Math.abs(x-turn)<7 || z<150 || Math.abs(x-goal[1])>17)){
+    const turn=goal[1]===cinemaX ? -127 : x>station ? 175 : 95;
+    if(z<stationRoad-5 && (Math.abs(x-turn)<7 || z<150 || Math.abs(x-goal[1])>17)){
       wx=turn;
-      wz=Math.abs(x-turn)<7 ? 184 : 96;
-    }else if(Math.abs(x-goal[1])>6) wz=184;
+      wz=Math.abs(x-turn)<7 ? stationRoad : 96;
+    }else if(Math.abs(x-goal[1])>6) wz=stationRoad;
   }
   if(goal?.[1]===mallX && z>=-100 && Math.abs(x-mallX)>20){
     wx=z<85 && x<170?96:mallX; wz=96;
@@ -1038,7 +1077,7 @@ function Gps({
   );
   return (
     <div className={expanded ? "gps expanded" : "gps"}>
-      <svg viewBox={`${x - r} ${z - r} ${2 * r} ${2 * r}`}>
+      <svg onClick={()=>select('')} viewBox={`${x - r} ${z - r} ${2 * r} ${2 * r}`}>
         <rect
           x="-400"
           y={forest-380}
@@ -1064,7 +1103,7 @@ function Gps({
           </g>
           {state.circuit?.bots.map((b,i)=>{const v=at(b.meters,b.lane);return <circle key={i} cx={v.x} cy={v.z} r={2} stroke="none" fill="#ff7755"/>})}
           <path d={`M0 ${fuelZ}H${fuelStation+11}`}/>
-          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 96V215 M48 96V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M95 184H${station+14}`} />
+          <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V${southRoad} M-96 -60V107C-96 118 -95 118 -95 129V216A10 10 0 0 0 -85 ${southRoad}H85A10 10 0 0 0 95 216V129C95 118 96 118 96 107V-60 M-48 96V${southRoad} M48 96V${southRoad} M-48 140A23 23 0 0 0 -25 163 M-127 163H105A10 10 0 0 1 115 173V${stationRoad} M-790 96H680 M-357 96V170A14 14 0 0 0 -343 184H-138A11 11 0 0 0 -127 173V96 M95 ${stationRoad}H163A12 12 0 0 0 175 172V96 M${station} ${stationRoad}v-8`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
             <path key={u} d={`M-100 ${u}H100`} />
           ))}
@@ -1090,17 +1129,12 @@ function Gps({
           </g>
           {state.match&&<circle cx={state.match.ball.x} cy={state.match.ball.z} r={r*.025} fill="white"/>}
         </g>
-        {[["Racing Circuit",trackX+80,trackZ-606],["Tuning",trackX+108,trackZ-590],["Pit gate",192,-261],["Kanti Bridge",-116,-350],["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+        {[["Police Station",station,stationRoad-13],["Racing Circuit",trackX+80,trackZ-606],["Tuning",trackX+108,trackZ-590],["Pit gate",192,-261],["Kanti Bridge",-116,-350],["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
           <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
         ))}
         {places.map(([n, u, v]) => (
           <circle key={n} cx={u} cy={v} r={r * 0.025} fill="white" />
         ))}
-        {state.players
-          .filter((q) => q.id !== state.id)
-          .map((q) => (
-            <circle key={q.id} cx={q.x} cy={q.z} r={r * 0.034} fill={state.match?.roster[q.id]?(state.match.roster[q.id].side?"#ff565c":"#529aff"):"#69fff1"} />
-          ))}
         {goal && (
           <g stroke="#cbff43" strokeWidth={r * 0.022}>
             <path d={`M${x} ${z}L${wx} ${wz}`} strokeDasharray="4 3" />
@@ -1117,8 +1151,23 @@ function Gps({
           fill="#cbff43"
           stroke="#111"
         />
+        {markers.map(({p,cx,cz,tx,tz,color,edge,meters})=>(
+          <g className="liveDot" key={p.id} role="button" tabIndex={0} aria-label={`${p.name}, ${meters} m`} aria-pressed={selected===p.id}
+            onClick={e=>{e.stopPropagation();select(selected===p.id?'':p.id);}}
+            onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(selected===p.id?'':p.id);}}}>
+            <title>{p.name} · {meters} m</title>
+            <path d={`M${tx} ${tz}L${cx} ${cz}`} stroke={color} strokeWidth={radius*.33}/>
+            <circle cx={cx} cy={cz} r={radius*1.8} fill="transparent"/>
+            <circle cx={cx} cy={cz} r={radius} fill={color} stroke="#101520" strokeWidth={radius*.38}/>
+            {edge && <circle cx={cx} cy={cz} r={radius*.38} fill="#101520"/>}
+          </g>
+        ))}
       </svg>
       <b>N</b>
+      {picked && <button className="playerCard" onClick={()=>select('')} title="Dismiss player details">
+        <i style={{background:picked.color}}/>
+        <strong>{picked.p.name}</strong> {picked.meters} m ×
+      </button>}
       {goal && (
         <div>
           {goal[0]} · {Math.round(Math.hypot(goal[1] - x, goal[2] - z))} m

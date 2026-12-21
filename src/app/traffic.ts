@@ -4,7 +4,28 @@ import type { Group } from "three";
 import { body, resolve, type Body } from "./physics";
 import { dealer, height, forestCenter, mountain, forest, type Peer } from "./shared";
 
+// NPC routes run parallel to Z. Project rotated bodies onto the lane and
+// measure bumper clearance, rather than testing just the centre ray.
+export function laneSpeed(car:Body, cruise:number, bodies:Body[], low:number, high:number){
+  const dir=Math.sign(cruise);
+  let limit=Math.abs(cruise);
+  for(const other of bodies){
+    const ahead=(other.z-car.z)*dir;
+    if(ahead<=0 || ahead>85 || other.z<low-3 || other.z>high+3)continue;
+    const c=Math.abs(Math.cos(other.a)), s=Math.abs(Math.sin(other.a));
+    if(Math.abs(other.x-car.x)>car.w+c*other.w+s*other.d+.25)continue;
+    const gap=ahead-car.d-c*other.d-s*other.w-1.65;
+    const lead=Math.max(0,dir*other.vz);
+    // Allow for a braking lead car and reserve a short reaction interval.
+    const safe=Math.sqrt(lead*lead+12*Math.max(0,gap-.25*Math.abs(car.vz)));
+    limit=Math.min(limit,safe,Math.max(0,lead+gap*1.6));
+  }
+  return limit<.05 ? 0 : dir*limit;
+}
+
 export function traffic(
+  blocks:number[][],
+  patrolCars:Body[],
   rails:number[][],
   rocks: number[][],
   sidewalks:Parameters<typeof walkingSurface>[0],
@@ -17,6 +38,9 @@ export function traffic(
 ) {
   const obstacles = rocks.map(([x,z,r]) => ({...body(x,z,"walk"),w:r,d:r,inv:0}));
   const barriers=rails.map(([x,z,w,d,a=0])=>({...body(x,z,'car',a),inv:0,w:w/2,d:d/2}));
+  // Only retain scenery capable of intersecting either through lane.
+  const roadside = barriers.concat(blocks.map(([x,z,w,d])=>({...body(x,z,'car'),inv:0,w,d})),obstacles)
+    .filter(b=>Math.abs(b.x)<5+b.w*Math.abs(Math.cos(b.a))+b.d*Math.abs(Math.sin(b.a)) && b.z>=forestCenter && b.z<216);
   const highwayCars = 18;
   const agents = bots.concat(residents, phantom, elisha).map((g, i) => {
     const k = i % 2 ? 1 : -1,
@@ -48,7 +72,7 @@ export function traffic(
       home,
       low,
       high,
-      cruise,
+      cruise, desired:cruise,
       lift: moving ? 0.11 : g.position.y,
     };
   });
@@ -72,6 +96,7 @@ export function traffic(
     riding: boolean,
     race?:Race,
     closures:Body[]=[],
+    lowDetail=false,
   ) {
     if (
       parked.x !== park.position.x ||
@@ -84,6 +109,16 @@ export function traffic(
         big ? "suv" : "car",
         park.rotation.y,
       );
+    // Keep remote traffic moving cheaply outside the interaction radius.
+    for(let i=0;i<bots.length;i++){
+      const {g,b,cruise,lane,low,high}=agents[i];
+      const range=b.vehicle?220:(i%2?85:32);
+      g.visible=!lowDetail || Math.hypot(b.x-player.x,b.z-player.z)<range;
+      if(!g.visible){
+        b.x=lane;b.vx=0;b.vz=cruise;b.z+=dt*cruise;
+        if(b.z>high || b.z<low)b.z=cruise>0?low:high;
+      }
+    }
     const all = agents.filter(({ g }) => g.visible).map((a) => a.b);
     for (const agent of agents) {
       const { g, b } = agent;
@@ -130,6 +165,10 @@ export function traffic(
         (b) => Math.abs(b.x - player.x) < 125 && Math.abs(b.z - player.z) < 125,
       ),
     );
+    const ahead=[...all,...remote.filter(b=>!all.includes(b)),...roadside,...closures,...patrolCars];
+    for(const a of agents)if(a.g.visible && a.b.vehicle){
+      a.desired=laneSpeed(a.b,a.cruise,ahead,a.low,a.high);
+    }
     const contacts = all.filter(b => b.inv && b.z < mountain+16).map(b => ({
       b, nearby: obstacles.filter(r=>Math.abs(r.x-b.x)<16 && Math.abs(r.z-b.z)<16)
     }));
@@ -148,7 +187,8 @@ export function traffic(
         if(race.time>=0)race.steer(h,all);
         else {player.vx=player.vz=race.rival.vx=race.rival.vz=0;}
       }
-      for (const { g, b, cruise, low, high, lane, home } of agents) {
+      for (const { g, b, cruise, desired, low, high, lane, home } of agents) {
+        if(!g.visible)continue;
         const hunting = g === elisha && chase;
         const targetX = hunting ? player.x : lane,
           targetZ = hunting ? Math.min(forest - 1, player.z) : home;
@@ -157,16 +197,23 @@ export function traffic(
           (targetX - b.x) * (hunting ? 0.45 : 1.4),
           hunting ? 12 : 2.1,
         );
-        const vz =
-          cruise ||
+        const vz = b.vehicle ? desired : cruise ||
           cap((targetZ - b.z) * (hunting ? 0.45 : 1.4), hunting ? 12 : 2.1);
         b.vx += cap((vx - b.vx) * recovery * h, 12 * h);
-        b.vz += cap((vz - b.vz) * recovery * h, (b.vehicle ? 5 : 16) * h);
+        if(b.vehicle){
+          const braking=(b.vz-vz)*Math.sign(cruise)>0;
+          b.vz+=cap(vz-b.vz,(braking?9:3.2)*h);
+        }else b.vz+=cap((vz-b.vz)*recovery*h,16*h);
         if (
           cruise &&
           ((cruise > 0 && b.z > high) || (cruise < 0 && b.z < low))
         ) {
-          b.z = cruise > 0 ? low : high;
+          const entry=cruise>0?low:high;
+          if(b.vehicle && ahead.some(o=>o!==b && Math.abs(o.x-lane)<3 && Math.abs(o.z-entry)<8)){
+            b.vz=0;continue;
+          }
+          b.z = entry;
+          if(b.vehicle)b.vz=0;
           b.x = lane;
         }
       }
@@ -223,6 +270,7 @@ export function traffic(
       if(race && !race.result)race.finish(player,h,oldPlayer,oldRival);
     }
     for (const { g, b, lift, cruise } of agents) {
+      if(!g.visible)continue;
       let floor = lift;
       if (!b.vehicle) {
         const dx=b.x-g.position.x, dz=b.z-g.position.z;

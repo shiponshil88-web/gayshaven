@@ -1,6 +1,6 @@
 import {bridge} from "./bridge";
 import * as T from 'three';
-import {height,forestCenter,fuelZ} from './shared';
+import {height,forestCenter,fuelZ,southRoad,stationRoad,station} from './shared';
 import {surface} from './surfaces';
 
 type Point=[number,number];
@@ -32,7 +32,7 @@ export function streets(scene:T.Scene){
         const dx=p[1][0]-p[0][0],dz=p[1][1]-p[0][1];
         if((ax+bx)*dz>(az+bz)*dx)faces.push(j-2,j-1,j,j,j-1,j+1);
         else faces.push(j-2,j,j-1,j,j+1,j-1);
-        if(mat===paving && y===y2){
+        if(mat===paving && y===.155 && y===y2){
           const x=(p[0][0]+p[1][0]+prev[0][0]+prev[1][0])/4;
           const z=(p[0][1]+p[1][1]+prev[0][1]+prev[1][1])/4;
           sidewalks.push([x,z,Math.abs(dx)/2+Math.abs(ax+bx)/4,Math.abs(dz)/2+Math.abs(az+bz)/4]);
@@ -114,9 +114,16 @@ export function streets(scene:T.Scene){
   for(const z of [-60,-36,-12,12,36,60,96,163])junction(0,z,11,cross);
   for(const x of [-357,-127]){
     junction(x,96,14,[0,1,2],false);
-    junction(x,184,14,[x===-357?0:2,3],false);
+    junction(x,stationRoad,x===-357?14:11,[x===-357?0:2,3],false);
   }
-  junction(95,184,10,[0,1,3]);
+  // Qasim connectors: cinema junction, station slip and southern return.
+  junction(-127,163,10,[0,1,3],false);
+  junction(115,163,10,[1,2]);
+  junction(95,stationRoad,10,[0,1,3]);
+  junction(115,stationRoad,10,[0,2,3]);
+  junction(175,stationRoad,12,[2,3]);
+  for(const x of [-48,0,48])junction(x,southRoad,10,[0,2,3]);
+  for(const side of [-1,1])junction(side*95,southRoad,10,[side<0?0:2,3]);
   function run(x:number,z:number,to:number,vertical:boolean,walk=true){
     const start=vertical?z:x,len=to-start;if(len<=0)return;
     const path:Path=(t,o)=>vertical?[x+o,z+t*len]:[x+t*len,z+o];
@@ -134,21 +141,29 @@ export function streets(scene:T.Scene){
     }
     run(vertical?axis:cursor,vertical?cursor:axis,end,vertical,walk);
   }
-  junction(175,96,12,[0,2,3]);
+  junction(175,96,12,cross);
   line(-142,-54,54,false,false);line(-94,-54,54,false);
   for(const side of [-1,1]){
     line(side*54,-142,-94,true,false);line(side*96,-60,96,true);
-    line(side*48,96,215,true);
+    line(side*48,96,southRoad,true);
     // Blend the original one-metre offset at the avenue instead of a step.
     const ease:Path=(t,o)=>[side*(96-t*t*(3-2*t))+o,107+t*22];
     band(ease,asphalt,16,22,-5,5,.055);center(ease,22,true);
     for(const s of [-1,1])edge(ease,16,22,s,true);
-    line(side*95,129,215,true);
+    line(side*95,129,southRoad,true);
   }
   for(const z of [-60,-36,-12,12,36,60])line(z,-96,96,false);
-  line(0,-110,212,true);line(96,-790,680,false);line(163,-106,106,false);
-  for(const x of [-357,-127])line(x,96,184,true,false);
-  line(184,-357,-127,false,false);line(184,95,136,false,false);
+  line(0,-110,southRoad,true);line(96,-790,680,false);line(163,-127,115,false);
+  line(southRoad,-95,95,false);
+  line(115,163,stationRoad,true);line(175,96,stationRoad,true);
+  for(const x of [-357,-127])line(x,96,stationRoad,true,false);
+  line(stationRoad,-357,-127,false,false);
+  // Leave an unmarked apron cut through the station-side curb.
+  line(stationRoad,95,station-4,false);
+  line(stationRoad,station+4,175,false);
+  const apron:Path=(t,o)=>[station-4+8*t,stationRoad+o];
+  band(apron,asphalt,1,8,-5,5,.055);center(apron,8);edge(apron,1,8,1,true);
+  band(apron,paving,1,8,-8,-5,.055);
   flush();
   // West of Ittihad Square: approach the pit gate on the hill's natural grade.
   run(175,-226,84,true,false);

@@ -2,7 +2,7 @@ import type {Scene} from 'three';
 import {box,car,group,sign} from './city';
 import {closures,bridge,routeClearance} from './bridge';
 import {body,contact,type Body} from './physics';
-import {height,highway,northEdge,cityUnits} from './shared';
+import {height,highway,northEdge,cityUnits,station,stationRoad,southRoad} from './shared';
 
 // Each player's wanted state controls both this scene group and its collision set.
 export function roadblocks(scene:Scene){
@@ -35,10 +35,14 @@ const streets:{x:number;z:number}[]=[];
 for(let x=-96;x<=96;x+=12)for(const z of [-60,-36,-12,12,36,60])streets.push({x,z});
 for(let x=-770;x<680;x+=12)streets.push({x,z:96});
 for(let z=96;z<=210;z+=12)for(const x of [-96,-48,0,48,96])streets.push({x,z});
+for(let x=-84;x<=84;x+=12)streets.push({x,z:southRoad});
+for(let x=-120;x<=108;x+=12)streets.push({x,z:163});
+for(const x of [station-9,station+9,station+21])streets.push({x,z:stationRoad});
+for(let z=108;z<=168;z+=12)streets.push({x:175,z});
 for(const x of [-54,54])for(let z=-142;z<=-94;z+=12)streets.push({x,z});
 for(let x=-54;x<=54;x+=12)for(const z of [-142,-94])streets.push({x,z});
 const deck=bridge.flat();
-export function patrol(scene:Scene, blocked:(x:number,z:number,r:number)=>boolean){
+export function patrol(scene:Scene, blocked:(x:number,z:number,r:number)=>boolean, activeCars:Body[]){
   let serial=0;
   const units=Array.from({length:cityUnits},()=>{
     const mesh=car(scene,'#263546');
@@ -50,6 +54,7 @@ export function patrol(scene:Scene, blocked:(x:number,z:number,r:number)=>boolea
   });
 
   return function pursue(target:Body,active:boolean,dt:number,t:number){
+    activeCars.length=0;
     const city=target.z>=-150;
     const onBridge=!city && routeClearance(target.x,target.z) && target.x< -6;
     const freeway=highway(target.x,target.z);
@@ -81,6 +86,7 @@ export function patrol(scene:Scene, blocked:(x:number,z:number,r:number)=>boolea
       // A gap breaks the streak even if the same cruiser catches up again
       // before the next world sync. Allow only numerical round-off.
       if(unit.token && !contact({...b,d:b.d+0.0001,w:b.w+0.0001},target))unit.token=0;
+      activeCars.push(b);
       const range=distance();
       b.a=Math.atan2(b.x-target.x,b.z-target.z);
       const travel=Math.min(range,dt*(target.vehicle?37:12));

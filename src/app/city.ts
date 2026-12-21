@@ -1,3 +1,4 @@
+import {trackX,trackZ} from "./circuit";
 import {bridge,routeClearance} from "./bridge";
 import {terrainHeight} from "./shared";
 import {streets} from './roads';
@@ -20,7 +21,7 @@ import {
   Look,
   base,
   mountain, mallX,mallZ,nearPass,
-  dealer, station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
+  dealer, station, stationRoad, southRoad, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
 } from "./shared";
 export type Parent = T.Object3D;
 const cube = new T.BoxGeometry(),
@@ -156,8 +157,11 @@ export function walkingSurface(sidewalks:ReturnType<typeof streets>, x:number,z:
   if(parkDistance<14.5)return .13;
   if(parkDistance<=51)return .054;
   if(Math.abs(x-fuelStation)<13 && Math.abs(z-fuelZ)<7)return .055;
-  if(Math.abs(z-184)<=5 && ((x>=95 && x<=136) || (x>=-362 && x<=-122)))return .065;
-  if((Math.abs(x)<=5 && z<=212) || (Math.abs(z-96)<=5 && x>=-790 && x<=680) ||
+  if(Math.abs(z-southRoad)<=5 && Math.abs(x)<=95)return .065;
+  if((Math.abs(x-175)<=5 && z>=96 && z<=stationRoad) || (Math.abs(x-115)<=5 && z>=163 && z<=stationRoad) ||
+     (Math.abs(z-163)<=5 && x>=-127 && x<=115) || (Math.abs(x-station)<=4 && z>=176 && z<=stationRoad))return .065;
+  if(Math.abs(z-stationRoad)<=5 && ((x>=95 && x<=175) || (x>=-362 && x<=-122)))return .065;
+  if((Math.abs(x)<=5 && z<=southRoad) || (Math.abs(z-96)<=5 && x>=-790 && x<=680) ||
     (Math.abs(x)<=106 && [163,60,-60,-36,-12,12,36].some(cz=>Math.abs(z-cz)<=5)))return .065;
   return 0;
 }
@@ -489,8 +493,8 @@ export function city(scene: T.Scene) {
     for(let j=-90;j<=90;j+=30)if(j && Math.abs(j)<90)lamp(j,z+5.5);
   street("← Cinema", -136,104,6);
   street("Cinema",cinemaX-6,176);
-  street("Police Station",station+8,178,6);
-  street("Police Station →",104,178,6);
+  street("Police Station",station+8,stationRoad-6,6);
+  street("Police Station →",104,stationRoad-6,6);
   street("← Car Dealership", -14,89,7);
   street("Hospital · Siraj Gym →",14,89,8);
   street("Car Dealership",dealer-10,89,6);
@@ -894,7 +898,7 @@ export function city(scene: T.Scene) {
   const plants=vegetation(scene);
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
-    if((Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57) || routeClearance(x,z) || (x>188 && x<460 && z< -85 && z> -636) || (x>165 && x<210 && z> -261 && z<104)){
+    if((Math.abs(x-175)<9 && z>96 && z<stationRoad+9) || (Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57) || routeClearance(x,z) || (x>188 && x<460 && z< -85 && z> -636) || (x>165 && x<210 && z> -261 && z<104)){
       // Consume the same height, crown and colour draws as the displaced tree.
       rand();if(rand()>.72)rand();
       return;
@@ -953,7 +957,9 @@ export function city(scene: T.Scene) {
   // Background peaks remain outside the playable highway corridor.
   for (let i=0;i<Math.ceil((-mountain-150)/49)*2;i++) {
     const z = -150-Math.floor(i/2)*49, h=55+rand()*88;
-    b(stone,i%2 ? -452 : 452,h*0.36,z,250+rand()*60,h,245,cone);
+    // Include the entire cone base (155 x 122.5 m radii), not just its summit.
+    const east = z+122.5 >= trackZ-940 && z-122.5 <= trackZ-340 ? trackX+520 : 452;
+    b(stone,i%2 ? -452 : east,h*0.36,z,250+rand()*60,h,245,cone);
   }
   for (let i=-10;i<=10;i++) b(stone,i*85,38,northEdge-125,230,95+rand()*65,200,cone);
   street("The Mountains", 8, mountain);

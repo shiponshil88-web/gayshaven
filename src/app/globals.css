@@ -864,3 +864,28 @@ summary,
 .adjust select,.adjust input,.modal .adjust input{margin:9px 0 0;width:100%;height:28px;cursor:pointer}
 .adjust select{background:#282931;color:white;border:1px solid var(--line);border-radius:5px;padding:3px 8px}
 .garage .vehicleChoice span{flex:1}.garage .vehicleChoice>svg:first-child{width:40px;height:36px}
+
+.graphics { display:grid; gap:12px }
+.graphics > div { display:grid;grid-template-columns:repeat(3,1fr);gap:6px }
+.graphics div button[aria-pressed=true] { background:var(--lime);color:#101208;font-weight:750 }
+.graphics .fpsToggle { justify-content:space-between }
+.fpsToggle[aria-pressed=true] strong { color:var(--lime) }
+.gps { overflow:visible;pointer-events:auto }
+.gps > svg { overflow:hidden;border-radius:12px }
+.gps b { pointer-events:none }
+.liveDot { cursor:pointer;outline:none }
+.liveDot:hover circle:first-of-type,.liveDot:focus-visible circle:first-of-type,.liveDot[aria-pressed=true] circle:first-of-type { fill:#fff5;stroke:white;stroke-width:1 }
+.gps .playerCard { position:absolute;bottom:calc(100% + 7px);right:0;width:max-content;max-width:240px;background:#0d131eee;box-shadow:0 5px 20px #0006;font-size:12px;white-space:nowrap;gap:7px;height:36px }
+.playerCard strong { overflow:hidden;text-overflow:ellipsis }
+.playerCard i { width:9px;height:9px;border-radius:50%;flex:none }
+.modal.map {width:96vw;max-height:95dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(285px,32%);grid-template-rows:auto minmax(0,1fr) auto;height:95dvh}
+.modal.map > .row,.modal.map > p {grid-column:1/-1}
+.modal.map > p {font-size:12px}
+.modal.map .mapgrid {grid-template-columns:1fr;overflow-y:auto;align-self:stretch;align-content:start;padding-right:6px}
+.gps.expanded {width:min(100%,65dvh);justify-self:center}
+.gps.expanded .playerCard {right:50%;transform:translateX(50%);bottom:8px}
+@media(max-width:760px),(max-height:620px){
+  .modal.map {display:flex;height:auto}
+  .modal.map .mapgrid {overflow-y:visible}
+  .gps.expanded {width:min(100%,74dvh)}
+}

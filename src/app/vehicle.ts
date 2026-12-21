@@ -1,6 +1,6 @@
 import * as T from "three";
 import { box, group, grain, texture } from "./city";
-export function cockpit(scene: T.Scene, renderer: T.WebGLRenderer) {
+export function cockpit(scene: T.Scene) {
   const g = group(scene),
     wheel = group(g, -0.36, -0.34, -0.56),
     trim = grain("#272934"),
@@ -116,7 +116,7 @@ export function cockpit(scene: T.Scene, renderer: T.WebGLRenderer) {
     n = 0;
   return {
     g,
-    draw(speed: number, turn: number, passenger: boolean, suv = false) {
+    draw(renderer:T.WebGLRenderer, speed: number, turn: number, passenger: boolean, suv = false) {
       wheel.rotation.z = turn * 0.7;
       const txt = `${Math.round(Math.abs(speed * 3.6))}   ${speed < 0 ? "R" : Math.min(6, Math.floor(speed / 8) + 1)}`;
       if (old !== txt + suv) {
