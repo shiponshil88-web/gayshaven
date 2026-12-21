@@ -1,10 +1,10 @@
+import {surface} from './surfaces';
 import * as T from 'three';
 import {forestCenter,northEdge,passProfile,passStart,passLength,height} from './shared';
-import {box,grain,material,type Surface} from './city';
+import {box,material,type Surface} from './city';
 
 export function passes(scene:T.Scene,fixed:T.Group,rails:number[][]){
-  const pavement=grain('#303039');
-  pavement.map!.repeat.set(3,1);
+  const pavement=surface('pass','#42454c');
   for(const side of [0,-1,1]){
     const top=side?passStart:forestCenter, length=side?passLength:top-northEdge;
     const samples=Array.from({length:length+1},(_,i)=>{
@@ -26,7 +26,8 @@ export function passes(scene:T.Scene,fixed:T.Group,rails:number[][]){
       const geo=new T.BufferGeometry();
       geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
       geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-      geo.setIndex(indices);geo.computeVertexNormals();scene.add(new T.Mesh(geo,material(c)));
+      geo.setIndex(indices);geo.computeVertexNormals();const stripMesh=new T.Mesh(geo,material(c));
+      stripMesh.receiveShadow=true;scene.add(stripMesh);
     }
     const level=side ? .067+side*.004 : .055;
     strip(pavement,-5,5,level,()=>true);

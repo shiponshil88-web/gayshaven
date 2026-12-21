@@ -1,5 +1,6 @@
+import {surface} from './surfaces';
 import * as T from 'three';
-import {box, sign, texture, type Surface} from './city';
+import {box, sign, type Surface} from './city';
 import {parkX,parkZ,towerX,towerZ,roofY} from './shared';
 
 type Block = (x:number,z:number,w:number,d:number)=>void;
@@ -13,18 +14,18 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshS
       box(fixed,c,cx+x,y,cz+z,w,h,d,g);
   }
   const t=at(towerX,towerZ);
-  const glass = new T.MeshStandardMaterial({color:0x2879a6,roughness:.17,metalness:.23,emissive:0x071c31});
+  const glass = new T.MeshStandardMaterial({color:0x2879a6,roughness:.13,metalness:.4,envMapIntensity:2,emissive:0x071c31});
   // Tangential turn from the west cross street into Qasim Avenue.
-  function curve(color:string,inner:number,outer:number,y:number,start=0,length=Math.PI/2){
+  function curve(color:Surface,inner:number,outer:number,y:number,start=0,length=Math.PI/2){
     const arc=new T.RingGeometry(inner,outer,48,1,Math.PI+start,length);
     t(color,0,y,-3,1,1,1,arc).rotation.x=-Math.PI/2;
   }
-  curve('#303039',18,28,.062);
-  curve('#a3a2a0',16.2,18,.154);
+  curve(surface('lot','#42454c'),18,28,.062);
+  curve(surface('slab','#bcbab5'),16.2,18,.154);
   for(const radius of [18.4,27.6])curve('#dedddb',radius,radius+.09,.085);
   for(let i=0;i<6;i++)curve('#ffc439',22.92,23.08,.105,(i+.22)*Math.PI/12,.13);
   // Leave the south bay open. Each storefront follows the radius of the podium.
-  t('#d7d5cd',0,.025,0,26,.05,26,drum);
+  t(surface('slab','#d7d5cd'),0,.025,0,26,.05,26,drum);
   t(glass,0,8.5,0,25.8,8,25.8,drum);
   for(const y of [4.5,8.5,12.5]){
     t(white,0,y,0,26.7,.72,26.7,drum);
@@ -73,7 +74,7 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshS
   // Recessed blue curtain wall, spandrels, continuous fins and a stepped crown.
   const shaft = roofY - 15, middle = 12.5 + shaft/2;
   const accent = new T.MeshStandardMaterial({color:0x87bbd6,emissive:0x75dcff});
-  const warm = new T.MeshStandardMaterial({color:0x396f92,emissive:0xffcb80});
+  const warm = new T.MeshStandardMaterial({color:0x396f92,roughness:.17,metalness:.34,envMapIntensity:1.8,emissive:0xffcb80});
   lights.push(accent,warm);
   t(glass,0,middle,0,18,shaft,16);
   for(let i=0;i<Math.floor(shaft/3.5);i++){
@@ -107,18 +108,8 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshS
   t(steel,0,roofY+.04,8.65,3,.08,1.6);
   sign(scene,'E  •  Lobby',towerX,roofY+.1,towerZ+8.65,2.8).rotation.x=-Math.PI/2;
 
-  const p=at(parkX,parkZ), stone='#f5dfb7', paving='#d6c6aa';
-  const turf=texture(512,512,c=>{
-    c.fillStyle='#478137';c.fillRect(0,0,512,512);
-    const tones=['#24612c','#528d36','#89ad42','#356e30','#a3c65b'];
-    for(let i=0;i<60000;i++){
-      const x=Math.random()*512,y=Math.random()*512;
-      c.strokeStyle=tones[i%5];c.beginPath();c.moveTo(x,y);
-      c.lineTo(x+Math.random()*5-2.5,y-1-Math.random()*6);c.stroke();
-    }
-  });
-  turf.wrapS=turf.wrapT=T.RepeatWrapping;turf.repeat.set(20,20);turf.anisotropy=4;
-  const grass=new T.MeshStandardMaterial({map:turf,bumpMap:turf,bumpScale:.055,roughness:.99});
+  const p=at(parkX,parkZ), stone='#f5dfb7', paving=surface('slab','#d6c6aa');
+  const grass=surface('turf','#599049');
   p(grass,0,.015,0,1,1,1,new T.CircleGeometry(51,128)).rotation.x=-Math.PI/2;
   for(const [inner,outer] of [[14,21],[32,35],[46,49]]){
     p(paving,0,.052,0,1,1,1,new T.RingGeometry(inner,outer,128)).rotation.x=-Math.PI/2;

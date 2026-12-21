@@ -151,6 +151,7 @@ export function cockpit(scene: T.Scene, renderer: T.WebGLRenderer) {
 export function sky(scene: T.Scene) {
   const uniforms = {
     day: { value: 1 },
+    horizon: { value: new T.Color() },
     aurora: { value: 0 },
     drift: { value: 0 },
     time: { value: 0 },
@@ -162,14 +163,33 @@ export function sky(scene: T.Scene) {
       side: T.BackSide,
       depthWrite: false,
       vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 v; uniform float day,time,aurora,drift;
+      fragmentShader: `varying vec3 v; uniform float day,time,aurora,drift; uniform vec3 horizon;
  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.54);}
  float noise(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+1.),f.x),f.y);}
  void main(){vec3 d=normalize(v);float y=max(d.y,0.);vec2 p=d.xz/(1.+y)*6.;float a=noise(p)*.55+noise(p*3.)*.27+noise(p*8.)*.12+noise(p*22.)*.06;float band=exp(-abs(dot(d,normalize(vec3(.7,.26,-.25))))*8.);vec3 n=vec3(.003,.005,.028)+vec3(.16,.13,.31)*band*a*a*3.;if(aurora>0. && y>.04){
  float wave=.37+.13*sin(d.x*5.+drift)+.08*sin(d.z*9.-drift*.6);
  float curtain=exp(-abs(y-wave)*10.)*(.33+.67*noise(vec2(p.x*15.+drift,p.y*6.)));
  n+=mix(vec3(.02,.85,.45),vec3(.48,.12,.94),smoothstep(wave,wave+.24,y))*curtain*aurora;
- }vec3 s=mix(vec3(.99,.53,.29),vec3(.095,.37,.82),sqrt(y));s=mix(s,vec3(.95,.86,.83),smoothstep(.57,.82,a)*.8);s+=vec3(1.,.74,.38)*pow(max(0.,dot(d,normalize(vec3(cos(time),sin(time),-.46)))),350.);gl_FragColor=vec4(mix(n,s,day),1.);
+ }
+ vec3 sky=mix(horizon,vec3(.075,.29,.71),smoothstep(0.,.78,y));
+ sky=mix(sky,vec3(1.1,1.05,.99),smoothstep(.56,.82,a)*smoothstep(0.,.19,y)*.8);
+ vec3 col=mix(mix(horizon,n,smoothstep(0.,.38,y)),sky,day);
+ float phase=sin(time)>=0.?1.:-1.;
+ vec3 key=normalize(vec3(phase*cos(time),max(.08,abs(sin(time))),-.46*phase));
+ float alignment=clamp(dot(d,key),0.,1.);
+ vec3 tint=mix(vec3(.46,.65,1.),vec3(1.,.76,.46),day);
+ col+=tint*((.09+.52*day)*pow(alignment,90.)+.6*pow(alignment,1300.)+6.*smoothstep(.99971,.99979,alignment));
+ #ifdef ENV_CAPTURE
+   float longitude=atan(d.x,d.z)*10.;
+   float roof=.025+.21*hash(vec2(floor(longitude),3.));
+   if(d.y<roof){
+     vec3 base=mix(vec3(.012,.019,.047),vec3(.15,.16,.17),day);
+     float pane=step(.84,hash(floor(vec2(longitude*5.,d.y*75.))));
+     col=base+step(0.,d.y)*pane*mix(vec3(1.4,.88,.46),vec3(.22,.28,.35),day);
+   }
+ #endif
+ gl_FragColor=vec4(col,1.);
+ #include <tonemapping_fragment>
  #include <colorspace_fragment>
  }`,
     }),

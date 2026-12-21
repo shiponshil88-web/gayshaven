@@ -1,3 +1,4 @@
+import {surface} from './surfaces';
 import * as T from 'three';
 import {box, sign, type Surface} from './city';
 import {mallX,mallZ} from './shared';
@@ -11,7 +12,7 @@ export function mallFloor(x:number,z:number){
 }
 export function mall(scene:T.Scene,fixed:T.Group,block:(x:number,z:number,w:number,d:number)=>void){
   const ivory='#eee7da',metal='#374757',oak='#ac7349',gold='!#ffdb99',light='!#fff5db';
-  const glass=new T.MeshStandardMaterial({color:0x76c8ef,transparent:true,opacity:.32,depthWrite:false,metalness:.18,roughness:.12});
+  const glass=new T.MeshStandardMaterial({color:0x76c8ef,transparent:true,opacity:.32,depthWrite:false,metalness:.24,roughness:.12,envMapIntensity:1.85});
   const globe=new T.SphereGeometry(.5,10,8),drum=new T.CylinderGeometry(.5,.5,1,20);
   const put=(c:Surface,x:number,y:number,z:number,w:number,h:number,d:number,g?:T.BufferGeometry)=>box(fixed,c,mallX+x,y,mallZ+z,w,h,d,g);
   const label=(text:string,x:number,y:number,z:number,w:number,r=0)=>sign(scene,text,mallX+x,y,mallZ+z,w,r);
@@ -23,8 +24,8 @@ export function mall(scene:T.Scene,fixed:T.Group,block:(x:number,z:number,w:numb
     for(let j=-1;j<=1;j++)put(j?'#498350':'#73a856',x+j*.34,1.34,z,.58,j?1.15:1.8,.81,globe).rotation.z=-j*.45;
   }
   // Drop-off loop, marked parking and entrance paving.
-  put('#343843',0,.012,45,40,.076,20);
-  put('#c2bfb6',0,.045,32.5,40,.09,5);
+  put(surface('lot','#41464e'),0,.012,45,40,.076,20);
+  put(surface('slab','#cecac0'),0,.045,32.5,40,.09,5);
   for(let j=-3;j<=3;j++)put(ivory,j*.85,.061,39,.46,.02,8);
   for(const s of [-1,1]){
     for(let j=0;j<5;j++)put(ivory,s*(6+j*3),.061,50,.11,.02,5);

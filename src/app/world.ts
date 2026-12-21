@@ -1,3 +1,4 @@
+import {output,reflections} from './lighting';
 import {mallFloor} from "./mall";
 import {actions,atStadium,duration,formation,sides,sx,sz} from './football';
 import {animateFootball,ballView} from './stadium';
@@ -7,7 +8,7 @@ import { traffic } from "./traffic";
 import { body } from "./physics";
 import * as T from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { box, group, sign, person, strideLegs, walkingSurface, city, car, suv, vehicle } from "./city";
+import { grounded, box, group, sign, person, strideLegs, walkingSurface, city, car, suv, vehicle } from "./city";
 import {
   base,
   height,
@@ -37,34 +38,44 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     cam = new T.PerspectiveCamera(75, 1, 0.035, 650),
     canvas = renderer.domElement;
   root.replaceChildren(canvas);
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.4));
+  renderer.toneMapping=T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure=1.03;
+  renderer.outputColorSpace=T.SRGBColorSpace;
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  const post=output(renderer,scene,cam);
   function resize() {
     renderer.setSize(innerWidth, innerHeight);
+    post?.resize();
     cam.aspect = innerWidth / innerHeight;
     cam.updateProjectionMatrix();
   }
   resize();
   const sun = new T.DirectionalLight(0xffe1bc, 2),
-    ambient = new T.HemisphereLight(0xe7edff, 0xb2a19a, 1.6),
+    ambient = new T.HemisphereLight(0xc4dbff, 0xb18d73, 1),
+    rim = new T.DirectionalLight(0xb4d5ff,.3),
     headlamp = new T.PointLight(0xffeaca, 12, 23);
-  scene.add(sun, sun.target, ambient, headlamp, cam);
+  rim.position.set(-.7,.45,.75);
+  scene.add(sun, sun.target, ambient, rim, headlamp, cam);
   renderer.shadowMap.enabled=true;
+  // r187 maps the removed PCFSoftShadowMap to radius-filtered PCF.
   renderer.shadowMap.type=T.PCFShadowMap;
   sun.castShadow=true;
-  sun.target.position.set(0,0,48);
   sun.shadow.mapSize.set(2048,2048);
-  Object.assign(sun.shadow.camera,{left:-224,right:224,top:224,bottom:-224,near:1,far:850});
+  Object.assign(sun.shadow.camera,{left:-66,right:66,top:66,bottom:-66,near:1,far:460});
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.normalBias=.12;
-  sun.shadow.bias=-.00016;
-  sun.shadow.radius=2.2;
-  sun.shadow.intensity=.42;
+  sun.shadow.normalBias=.047;
+  sun.shadow.bias=-.000075;
+  sun.shadow.radius=1.65;
+  sun.shadow.intensity=.78;
   sun.shadow.autoUpdate=false;
   let lastShadow=-Infinity;
   const fog = (scene.fog = new T.FogExp2(0xd3b7af, 0.0035));
   const land = city(scene),
     cab = cockpit(scene, renderer),
-    skyBox = sky(scene);
+    skyBox = sky(scene),
+    environment=reflections(renderer,scene,skyBox.dome);
+  const noon=new T.Color(.69,.82,1.03), sunset=new T.Color(1.12,.48,.24),
+    midnight=new T.Color(.014,.025,.072), warm=new T.Color(0xffa16a), daylight=new T.Color(0xfff2da);
   const pos = {
       rooftop: false,
       contacts: [0,0,0],
@@ -144,7 +155,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   barrel.rotation.x = Math.PI / 2;
   const phantom = person(scene, { ...base, skin: 5 });
   phantom.traverse((v) => {
-    if (!(v instanceof T.Mesh)) return;
+    if (!(v instanceof T.Mesh) || v.name==='contact') return;
     (v as T.Mesh).material = new T.MeshBasicMaterial({ color: "#060509" });
   });
   box(phantom, "#09070a", 0, 1.37, -0.06, 0.54, 1, 0.43);
@@ -227,7 +238,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     holder.add(mesh);
     holder.scale.setScalar(4.2 / max(size.x, size.z));
     if (size.x > size.z) holder.rotation.y = PI / 2;
-    return body;
+    return grounded(body);
   }
   function display(model: T.Group) {
     const old = parked;
@@ -879,19 +890,26 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     skyBox.uniforms.drift.value = t * 0.00044;
     land.illuminate(x, z);
     cinema(abs(x - cinemaX) < 9.8 && z > districtZ-7.88 && z < districtZ+7.95);
-    fog.density = pos.rooftop ? 0.00045 : phantom.visible ? 0.009 : 0.00305 + (1-day)*.0003;
-    fog.color.setRGB(0.014 + 0.7 * day, 0.018 + 0.64 * day, 0.06 + 0.57 * day);
-    sun.position.set(cos(angle), max(0.1, sin(angle)), -0.46).multiplyScalar(360).add(sun.target.position);
-    if(day>0 && z>-500 && t-lastShadow>180){
+    const altitude=abs(sin(angle)), phase=sin(angle)>=0?1:-1;
+    const dusk=1-T.MathUtils.smoothstep(altitude,.01,.43);
+    fog.density=pos.rooftop?.00045:phantom.visible?.009:.00265+.00053*(1-day)+.00045*dusk;
+    fog.color.copy(noon).lerp(sunset,dusk).lerp(midnight,1-day);
+    skyBox.uniforms.horizon.value.copy(fog.color);
+    environment.update(angle,day);
+    if(t-lastShadow>65 || abs(x-sun.target.position.x)+abs(z-sun.target.position.z)>8){
+      sun.target.position.set(Math.round(x*4)/4,ground,Math.round(z*4)/4);
+      sun.position.set(phase*cos(angle),max(.08,altitude),-.46*phase).normalize().multiplyScalar(215).add(sun.target.position);
       sun.shadow.needsUpdate=true;
       lastShadow=t;
     }
-    sun.intensity = day * 2.48;
-    ambient.intensity = 0.49 + day * 1.32;
-    for(const pane of land.facadeLights) pane.emissiveIntensity=.045+1.22*(1-day);
-    land.pool.opacity = (1 - day) * 0.35;
-    land.glass.emissiveIntensity = (1 - day) * 1.6;
-    land.light.emissiveIntensity = (1 - day) * 3;
+    sun.color.setHex(0x9bbcff).lerp(daylight,day).lerp(warm,dusk*day);
+    sun.intensity=.42*(1-day)+day*(1.95+1.06*altitude);
+    ambient.intensity=.47+day*.58;
+    rim.intensity=.13+.23*day;
+    for(const pane of land.facadeLights) pane.emissiveIntensity=.025+1.95*(1-day);
+    land.pool.opacity = (1 - day) * .38;
+    land.glass.emissiveIntensity = (1 - day) * .85;
+    land.light.emissiveIntensity = (1 - day) * 4.2;
     headlamp.position.set(x - 4 * sin(a), ground + 2, z - 4 * cos(a));
     headlamp.intensity = (1 - day) * (inside ? 70 : 16);
     for (const [id, g] of parkedPeers)
@@ -1256,7 +1274,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       cab.g.rotation.set(rise, a, roll, "YXZ");
       cab.draw(driver?.speed ?? speed, turn, !!pos.ride, big);
     }
-    renderer.render(scene, cam);
+    if(post) post.draw(); else renderer.render(scene, cam);
   }
   frame = requestAnimationFrame(loop);
   return {
@@ -1319,6 +1337,8 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       canvas.removeEventListener("wheel",wheel);
       cinema(false);
       cab.dispose();
+      post?.dispose();
+      environment.dispose();
       sun.shadow.dispose();
       renderer.dispose();
       canvas.remove();

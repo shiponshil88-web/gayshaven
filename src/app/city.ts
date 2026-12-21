@@ -1,3 +1,4 @@
+import {surface} from './surfaces';
 import {passes} from "./passes";
 import {mall} from "./mall";
 import {racers} from "./race";
@@ -27,6 +28,14 @@ export type Surface = string | T.Material;
 const mats = new Map<string, T.Material>();
 export function material(c: Surface) {
   if (typeof c !== "string") return c;
+  if (!mats.has(c) && ['#929698','#73787c','#515257','#686b71'].includes(c))
+    mats.set(c,new T.MeshStandardMaterial({color:c,metalness:.91,roughness:.19,envMapIntensity:1.9}));
+  if (!mats.has(c) && ['#263644','#253643'].includes(c))
+    mats.set(c,new T.MeshStandardMaterial({color:c,metalness:.42,roughness:.11,envMapIntensity:2}));
+  if (!mats.has(c) && ['#141416','#17191d'].includes(c))
+    mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.96}));
+  if (!mats.has(c) && ['!#fff2be','!#ed2626','!#ff3923','!#fff1ce'].includes(c))
+    mats.set(c,new T.MeshStandardMaterial({color:c.slice(1),emissive:c.slice(1),emissiveIntensity:3.6}));
   if (!mats.has(c))
     mats.set(
       c,
@@ -108,7 +117,8 @@ export function sign(
     });
   const mesh = box(
     p,
-    new T.MeshBasicMaterial({ map, side: T.DoubleSide }),
+    new T.MeshBasicMaterial({ map, side: T.DoubleSide,
+      color:new T.Color().multiplyScalar(text==='Ahsan Mall' && !street ? 2.4 : 1) }),
     x,
     y,
     z,
@@ -162,6 +172,23 @@ export function strideLegs(g:T.Group, distance:number, dt:number) {
     poseLeg(hip,z*gait.weight,swing?0.145*Math.sin(Math.PI*f)**2*gait.weight:0);
   }
 }
+const footprint=new T.PlaneGeometry(1,1);
+let shade:T.MeshBasicMaterial|undefined;
+export function grounded(g:T.Group,vehicle=true) {
+  g.traverse(m=>{if(m instanceof T.Mesh) m.castShadow=m.receiveShadow=true;});
+  if(!shade) shade=new T.MeshBasicMaterial({transparent:true,depthWrite:false,opacity:.64,
+    map:texture(64,64,c=>{
+      const fade=c.createRadialGradient(32,32,3,32,32,32);
+      fade.addColorStop(0,'#030508');fade.addColorStop(.58,'#030508bb');fade.addColorStop(1,'#03050800');
+      c.fillStyle=fade;c.fillRect(0,0,64,64);
+    })});
+  const spot=new T.Mesh(footprint,shade);
+  spot.rotation.x=-Math.PI/2;
+  spot.scale.set(vehicle?3.45:1.05,vehicle?6.1:.87,1);
+  spot.position.y=vehicle?.095:.023;
+  spot.name='contact';g.add(spot);
+  return g;
+}
 export function person(p: Parent, l: Look = base) {
   const g = group(p),
     s = skin[l.skin],
@@ -188,11 +215,11 @@ export function person(p: Parent, l: Look = base) {
       m.position.y -= 1.59;
       head.add(m);
     }
-  return g;
+  return grounded(g,false);
 }
 function enamel(color:string) {
   const key=`paint:${color}`;
-  if(!mats.has(key)) mats.set(key,new T.MeshStandardMaterial({color,roughness:.33,metalness:.16}));
+  if(!mats.has(key)) mats.set(key,new T.MeshPhysicalMaterial({color,roughness:.28,metalness:.56,clearcoat:.8,clearcoatRoughness:.14,envMapIntensity:1.55}));
   return mats.get(key)!;
 }
 export function car(p: Parent, color = "#ae3335") {
@@ -229,7 +256,7 @@ export function car(p: Parent, color = "#ae3335") {
       ).rotation.z = Math.PI / 2;
     }
   }
-  return g;
+  return grounded(g,true);
 }
 export function suv(p: Parent, color = "#ef9f24") {
   const paint=enamel(color);
@@ -285,7 +312,7 @@ export function suv(p: Parent, color = "#ef9f24") {
   box(g, rubber, 0, 1.24, 2.4, 0.96, 0.31, 0.96, cyl).rotation.x = Math.PI / 2;
   box(g, "#686b71", 0, 1.24, 2.56, 0.58, 0.025, 0.58, cyl).rotation.x =
     Math.PI / 2;
-  return g;
+  return grounded(g,true);
 }
 export function vehicle(parent: Parent, i = 0) {
   if (i >= 4) {
@@ -369,10 +396,7 @@ export function city(scene: T.Scene) {
     return sign(scene, t, x, y + height(x, z), z, w, r);
   }
   // Tile the distant terrain; the city keeps its original five-metre grid.
-  const green = grain("#658344"),
-    dirt = grain("#806349");
-  green.map!.repeat.set(110, 64);
-  dirt.map!.repeat.set(100, 82);
+  const green=surface('turf','#67884f'), dirt=surface('rock','#967657');
   for (let top = 365; top > northEdge; top -= 500) {
     const rugged = top < mountain+500;
     const terrain = new T.PlaneGeometry(
@@ -388,13 +412,14 @@ export function city(scene: T.Scene) {
       a.setY(i, height(a.getX(i), a.getZ(i)) - 0.03);
     terrain.computeVertexNormals();
     const ground=new T.Mesh(terrain,green);
-    ground.receiveShadow=top===365;
+    ground.receiveShadow=true;
     scene.add(ground);
   }
   const glow = texture(128, 128, (c) => {
       const grad = c.createRadialGradient(64, 64, 0, 64, 64, 64);
       grad.addColorStop(0, "#ffbf77");
-      grad.addColorStop(0.44, "#ecac6a7a");
+      grad.addColorStop(.27,"#ffd39ca8");
+      grad.addColorStop(.68,"#edab6740");
       grad.addColorStop(1, "#f3a66400");
       c.fillStyle = grad;
       c.fillRect(0, 0, 128, 128);
@@ -406,23 +431,11 @@ export function city(scene: T.Scene) {
       blending: T.AdditiveBlending,
     }),
     plane = new T.PlaneGeometry();
-  const asphalt = grain("#303039"),
-    paving = grain("#a3a2a0"),
-    stone = grain("#73717a"),
-    glass = new T.MeshStandardMaterial({ color: 0x416682, roughness:.24, metalness:.12, emissive: 0xffc570 }),
+  const asphalt = surface('road','#42454c'),
+    paving = surface('curb','#bcbab5'),
+    stone = surface('rock','#837e79'),
+    glass = new T.MeshStandardMaterial({ color: 0x416682, roughness:.15, metalness:.38, envMapIntensity:1.85, emissive: 0xffc570 }),
     light = new T.MeshStandardMaterial({ color: 0xfff0bd, emissive: 0xffe8bd });
-  const grit=texture(128,128,c=>{
-    for(let y=0;y<128;y++)for(let x=0;x<128;x++){
-      const v=Math.round(184+Math.random()*71);
-      c.fillStyle=`rgb(${v},${v},${v})`;
-      c.fillRect(x,y,1,1);
-    }
-  });
-  grit.colorSpace=T.NoColorSpace;
-  grit.wrapS=grit.wrapT=T.RepeatWrapping;
-  grit.repeat.set(7,12);
-  asphalt.roughnessMap=paving.roughnessMap=grit;
-  asphalt.roughness=.88;
   function lamp(x: number, z: number) {
     const s = x > 0 ? -1 : 1;
     const l = b(pool, x + s * 1.6, 0.19, z, 12, 12, 1, plane);
@@ -569,7 +582,7 @@ export function city(scene: T.Scene) {
     const lot = lots.findIndex(([u, v]) => x === u && z === v),
       id = t === "Palace" ? -1 : lot >= 0 ? lot : -2;
     const showroom = x === dealer && z === 78;
-    const frontSurface = showroom ? new T.MeshStandardMaterial({color:0xb9eaff,transparent:true,opacity:.13,roughness:.12,depthWrite:false}) : c;
+    const frontSurface = showroom ? new T.MeshStandardMaterial({color:0xb9eaff,transparent:true,opacity:.21,roughness:.09,metalness:.18,envMapIntensity:2.2,depthWrite:false}) : c;
     const front = z + d / 2,
       enter = t !== "Car Garage" && !t.startsWith("Food");
     if (!enter) {
@@ -682,7 +695,7 @@ export function city(scene: T.Scene) {
   street("Green Hill", 8, -75);
   street("Green Hill", -8, -75);
   house(dealer, 78, 35, 6, 19, "Jidan Uddin • Dealership");
-  b(asphalt,21,0.025,fuelZ,32,0.06,14);
+  b(surface('lot','#42454c'),21,0.025,fuelZ,32,0.06,14);
   for(const [i,racer] of racers.entries()){
     const npc=resident([1,2,3][i]);
     npc.position.set(15+i*6,.06,fuelZ-5);
@@ -1049,9 +1062,9 @@ export function city(scene: T.Scene) {
       m.updateMatrix();
       inst.setMatrixAt(i, m.matrix);
     });
-    const urban = arr.some(m=>Math.abs(m.position.x)<180 && Math.abs(m.position.z)<220);
-    inst.castShadow = !(inst.material as T.Material).transparent && urban && arr.some(m=>m.scale.y>=3 && m.geometry!==plane);
-    inst.receiveShadow = urban && (inst.material===asphalt || inst.material===paving || inst.castShadow);
+    const finish=inst.material as T.Material;
+    inst.castShadow=!finish.transparent && arr.some(m=>m.scale.y>=1.45 && m.geometry!==plane);
+    inst.receiveShadow=finish instanceof T.MeshStandardMaterial && !finish.transparent;
     scene.add(inst);
   }
   const cells = new Map<number, number[][]>();

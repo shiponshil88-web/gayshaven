@@ -13,9 +13,19 @@ const blocks = [
 ];
 export function skyline(place:Place, block:(x:number,z:number,w:number,d:number)=>void, rand:()=>number){
   const panels = [0x25445c,0x384451,0x305668,0x343c51].map(color=>
-    new T.MeshStandardMaterial({color,metalness:.24,roughness:.26}));
+    new T.MeshStandardMaterial({color,metalness:.48,roughness:.16,envMapIntensity:1.95}));
+  // Recessed pane edges, a dim ceiling and a slim central mullion.
+  const pane=document.createElement('canvas');pane.width=pane.height=64;
+  const ctx=pane.getContext('2d')!;
+  const light=ctx.createLinearGradient(0,0,0,64);
+  light.addColorStop(0,'#242930');light.addColorStop(.18,'#fcfaf7');
+  light.addColorStop(.65,'#d2d2d2');light.addColorStop(1,'#565961');
+  ctx.fillStyle=light;ctx.fillRect(0,0,64,64);
+  ctx.strokeStyle='#111822';ctx.lineWidth=4;ctx.strokeRect(0,0,64,64);
+  ctx.fillStyle='#182330';ctx.fillRect(31,0,2,64);
+  const recess=new T.CanvasTexture(pane);
   const lights = [0xffb65e,0xffdfab,0xd9f1ff,0x79caff].map(emissive=>
-    new T.MeshStandardMaterial({color:0x4a6578,roughness:.28,emissive}));
+    new T.MeshStandardMaterial({map:recess,emissiveMap:recess,color:0x425e72,roughness:.17,metalness:.36,envMapIntensity:1.85,emissive}));
   const tapered = new T.BoxGeometry();
   const points = tapered.attributes.position;
   for(let i=0;i<points.count;i++) if(points.getY(i)>0) points.setX(i,points.getX(i)*.64);
