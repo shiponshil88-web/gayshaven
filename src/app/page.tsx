@@ -35,7 +35,7 @@ import {
   hair,
   colors,
   outfits,
-  places, cinemaX, station, parkX, parkZ, fuelStation, fuelZ,
+  places, mallX,mallZ,passPath, cinemaX, station, parkX, parkZ, fuelStation, fuelZ,
   fleet,
   eventTime,
   mountain,
@@ -1013,6 +1013,9 @@ function Gps({
       wz=Math.abs(x-turn)<7 ? 184 : 96;
     }else if(Math.abs(x-goal[1])>6) wz=184;
   }
+  if(goal?.[1]===mallX && z>=-100 && Math.abs(x-mallX)>20){
+    wx=z<85 && x<170?96:mallX; wz=96;
+  }
   const scale = Math.min(
     1,
     (r * 0.82) / Math.max(1, Math.hypot(wx - x, wz - z)),
@@ -1041,7 +1044,12 @@ function Gps({
             <path key={u} d={`M-100 ${u}H100`} />
           ))}
         </g>
-        <path d={`M0 ${forestCenter}V${northEdge}`} stroke="#b19d7b" strokeWidth="7" />
+        <path d={passPath} stroke="#737786" fill="none" strokeWidth="9" />
+        <g transform={`translate(${mallX},${mallZ})`}>
+          <rect x="-20" y="30" width="40" height="25" fill="#737786"/>
+          <rect x="-20" y="-30" width="40" height="60" fill="#426884" stroke="#d6d9df" rx="2"/>
+          <path d="M-7 30H7" stroke="#cbff43" strokeWidth="3"/>
+        </g>
         <circle cx={parkX} cy={parkZ} r="50" fill="#366c44" />
         <circle cx={parkX} cy={parkZ} r="18" fill="#3c93be" stroke="#ded1ac" strokeWidth="5" />
         <g transform={`translate(${sx},${sz})`}>
@@ -1052,7 +1060,7 @@ function Gps({
           </g>
           {state.match&&<circle cx={state.match.ball.x} cy={state.match.ball.z} r={r*.025} fill="white"/>}
         </g>
-        {[["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+        {[["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
           <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
         ))}
         {places.map(([n, u, v]) => (

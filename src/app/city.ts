@@ -1,3 +1,5 @@
+import {passes} from "./passes";
+import {mall} from "./mall";
 import {racers} from "./race";
 import {stadium} from "./stadium";
 import {sx,sz} from "./football";
@@ -12,7 +14,7 @@ import {
   colors,
   Look,
   base,
-  mountain,
+  mountain, mallX,mallZ,nearPass,
   dealer, station, districtZ, cellX, forest, forestCenter, northEdge, gym, hospital, cinemaX, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ,
 } from "./shared";
 export type Parent = T.Object3D;
@@ -502,26 +504,7 @@ export function city(scene: T.Scene) {
     const len = Math.min(300, top - forestCenter);
     road(0, top - len / 2, len, true, false);
   }
-  const length = forestCenter - northEdge;
-  const trail = new T.PlaneGeometry(10, length, 12, length);
-  trail.rotateX(-Math.PI / 2);
-  trail.translate(0, 0, forestCenter - length/2);
-  const gravel = grain("#b19d7b");
-  gravel.map!.repeat.set(3, 210);
-  gravel.vertexColors = true;
-  const shades = [];
-  for (let i = 0; i < trail.attributes.position.count; i++) {
-    const a = trail.attributes.position,
-      z = a.getZ(i),
-      x = a.getX(i),
-      f = Math.min(1, (forestCenter - z) / 48);
-    a.setY(i, height(x, z) + 0.065);
-    const tone = new T.Color("#303039").lerp(new T.Color("#b19d7b"), f);
-    shades.push(tone.r / 0.44, tone.g / 0.34, tone.b / 0.2);
-  }
-  trail.setAttribute("color", new T.Float32BufferAttribute(shades, 3));
-  trail.computeVertexNormals();
-  scene.add(new T.Mesh(trail, gravel));
+  passes(scene,fixed,rails);
   road(0, -75, 30, true);
   road(0, 76, 272, true);
   road(0, -113, 46, true);
@@ -839,7 +822,7 @@ export function city(scene: T.Scene) {
       if (distance < nearest) {
         nearest = distance;
         bulb.color.setHex(color);
-        bulb.position.set(u, height(u,v)+4.7, v);
+        bulb.position.set(u, height(u,v)+(u>=mallX-14 && u<=mallX+14 && v<mallZ-12?9.2:4.7), v);
       }
     }
     bulb.intensity = Math.min(1, (28 - nearest) / 9) * 62;
@@ -946,6 +929,11 @@ export function city(scene: T.Scene) {
     );
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
+    if(Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57){
+      // Consume the same height, crown and colour draws as the displaced tree.
+      rand();if(rand()>.72)rand();
+      return;
+    }
     block(x, z, 0.36, 0.36);
     const h = 4 + rand() * 6;
     b("#533827", x, h * 0.28, z, 0.4, h * 0.56, 0.4);
@@ -995,7 +983,7 @@ export function city(scene: T.Scene) {
     tree(x, z);
     b(
       j % 2 ? "#385935" : "#57723c",
-      x + 1,
+      x + Math.sign(x),
       0.28,
       z + 1,
       2,
@@ -1007,6 +995,7 @@ export function city(scene: T.Scene) {
   const rocks: number[][] = [];
   for (let j = 0; j < 6400; j++) {
     const x = (j%8 < 4 ? 1 : -1)*(14+rand()*800), z = mountain-rand()*2000;
+    if(nearPass(x,z))continue;
     if (j%4 === 0) {
       const w = 2+rand()*9, d = 2+rand()*8;
       b(j%3 ? stone : dirt,x,0,z,w,2+rand()*10,d,rock);
@@ -1017,19 +1006,6 @@ export function city(scene: T.Scene) {
       for(let k=1;k<=3;k++) b("#658344",x+k,0.16,z,0.35,0.5+rand()*0.35,0.3,cone);
     }
   }
-  for (let j = 0; j < 480; j++) {
-    const z = mountain - rand() * 2000;
-    b(
-      j % 2 ? dirt : stone,
-      (rand() - 0.5) * 9,
-      0.08,
-      z,
-      0.25,
-      0.08,
-      0.18,
-      rock,
-    );
-  }
   // Background peaks remain outside the playable highway corridor.
   for (let i=0;i<Math.ceil((-mountain-150)/49)*2;i++) {
     const z = -150-Math.floor(i/2)*49, h=55+rand()*88;
@@ -1038,7 +1014,7 @@ export function city(scene: T.Scene) {
   for (let i=-10;i<=10;i++) b(stone,i*85,38,northEdge-125,230,95+rand()*65,200,cone);
   street("The Mountains", 8, mountain);
   street("Mountains ↑ 6,000 m", -9, 56, 7);
-  street("Mountain trail ↑ 1,000 m", -9, forestCenter, 7);
+  street("Mountain pass ↑ 1,000 m", -9, forestCenter, 7);
   street("Forest ↓ 1,000 m", -9, mountain, 7);
   street("Poop Elisha Forest", 9, forestCenter+5, 7);
   for (let j = 0; j < 4; j++) {
@@ -1047,6 +1023,10 @@ export function city(scene: T.Scene) {
   }
   b("!#ff952a", 22, 0.6, forestCenter-6, 1, 1.8, 1, cone);
   street("Ittihad Square Park",parkX+6,89,8);
+  mall(scene,fixed,block);
+  street("Ahsan Mall",mallX-12,89,7);
+  block(mallX-12,89,.15,.15);
+  for(const x of [-14,0,14])for(const z of [-20,0,20])fixtures.push([mallX+x,mallZ+z,0xffedd0]);
   stadium(scene,fixed,block);
   street("Football Stadium",sx-7,sz+72,8);
   const portrait=landmarks(scene,fixed,block,facadeLights);

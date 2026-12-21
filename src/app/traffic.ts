@@ -16,7 +16,7 @@ export function traffic(
   elisha: Group,
 ) {
   const obstacles = rocks.map(([x,z,r]) => ({...body(x,z,"walk"),w:r,d:r,inv:0}));
-  const barriers=rails.map(([x,z,w,d])=>({...body(x,z,'car'),inv:0,w:w/2,d:d/2}));
+  const barriers=rails.map(([x,z,w,d,a=0])=>({...body(x,z,'car',a),inv:0,w:w/2,d:d/2}));
   const highwayCars = 18;
   const agents = bots.concat(residents, phantom, elisha).map((g, i) => {
     const k = i % 2 ? 1 : -1,
@@ -132,7 +132,7 @@ export function traffic(
     const contacts = all.filter(b => b.inv && b.z < mountain+16).map(b => ({
       b, nearby: obstacles.filter(r=>Math.abs(r.x-b.x)<16 && Math.abs(r.z-b.z)<16)
     }));
-    const edges=all.filter(b=>b.inv && b.vehicle && b.z<-120 && b.z>forestCenter-20).map(b=>({b,near:barriers.filter(r=>Math.abs(r.z-b.z)<26)}));
+    const edges=all.filter(b=>b.inv && b.vehicle && b.z<-120 && (b.z>forestCenter-20 || b.z<mountain)).map(b=>({b,near:barriers.filter(r=>Math.abs(r.z-b.z)<26 && Math.abs(r.x-b.x)<16)}));
     let impact = 0;
     const steps = Math.max(1, Math.ceil(dt * 150)),
       h = dt / steps;

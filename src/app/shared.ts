@@ -41,6 +41,7 @@ export const station = 122, districtZ = 165;
 export const cellX = (index: number) => station - 9 + index * 6;
 export const highway = (x:number,z:number) => z <= -142 && z > forest && Math.abs(x) <= 5;
 export const towerX = -25, towerZ = 143, roofY = 85;
+export const mallX = 309, mallZ = 36;
 export const parkX = 235, parkZ = 38;
 export const onRoof = (x:number,z:number) => Math.abs(x-towerX)<10.8 && Math.abs(z-towerZ)<9.8;
 export const places: [string, number, number][] = [
@@ -60,6 +61,7 @@ export const places: [string, number, number][] = [
   ["Qasim Real Estates", towerX, towerZ+14],
   ["Ittihad Square Park", parkX, parkZ+45],
   ["Football Stadium",sx,sz+71],
+  ["Ahsan Mall",mallX,mallZ+41],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -72,7 +74,7 @@ export function insideVilla(p: Peer, lot: number) {
 export type Invitation = { id: string; host: string; name: string; lot: number; expires: number };
 export type VillaEvent = { id: string; lot: number; text: string; until: number };
 export function onGravel(x: number,z: number) {
-  return (z <= forestCenter && Math.abs(x) <= 5) || (x >= 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
+  return (x > 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
 }
 export const fleet = [
   "Street sedan",
@@ -99,13 +101,37 @@ export type Bout = {
   end: number;
   result?: string;
 };
+// Both ridge roads split north of the mountain sign and return to the valley.
+export const passStart=mountain-24, passLength=1920;
+const smooth=(v:number)=>{const t=Math.max(0,Math.min(1,v));return t*t*(3-2*t)};
+export function passProfile(z:number,side:number){
+  const t=Math.max(0,Math.min(1,(passStart-z)/passLength))*Math.PI;
+  const rise=Math.sin(t)**2, wave=6*t+side*.8;
+  const span=218+52*Math.sin(wave);
+  const dx=(Math.sin(2*t)*span+rise*312*Math.cos(wave))*Math.PI/passLength;
+  const scale=Math.hypot(1,dx);
+  const climb=smooth((Math.min(t,Math.PI-t)/Math.PI-.14)/.36);
+  return {x:side*rise*span,scale,grade:climb*(46+side*3),bank:side*climb*.032*Math.sin(wave)};
+}
+export const passPath=[-1,1].map(side=>Array.from({length:passLength/4+1},(_,i)=>{
+  const z=passStart-i*4;
+  return `${i?'L':'M'}${passProfile(z,side).x.toFixed(2)} ${z}`;
+}).join('')).join('');
+export function nearPass(x:number,z:number){
+  const p=passProfile(z,Math.sign(x));
+  return Math.abs(x)<16 || Math.abs(x-p.x)<18*p.scale;
+}
 export function height(x: number, z: number) {
   const hill = Math.min(9, Math.max(0, (-z - 60) * 0.3));
-  if (z >= mountain) return hill;
+  if (z >= mountain || Math.abs(x)<=8) return hill;
   const fade = Math.min(1, (mountain-z)/350);
-  const side = Math.max(0, Math.abs(x)-7);
-  const ridge = (1-Math.exp(-side/260)) * (104 + 22*Math.sin(z/90) + 16*Math.cos(x/73+z/140));
-  return hill + fade * (ridge + 0.032*Math.sin(z*0.81) + 0.022*Math.sin(x*1.2+z*0.51));
+  const ridge = (1-Math.exp(-(Math.abs(x)-8)/260)) * (104 + 22*Math.sin(z/90) + 16*Math.cos(x/73+z/140));
+  const natural=fade*(ridge+.032*Math.sin(z*.81)+.022*Math.sin(x*1.2+z*.51));
+  const p=passProfile(z,Math.sign(x)), offset=(x-p.x)/p.scale;
+  // Flat junctions and a wide graded shoulder keep coarse terrain triangles off the lane.
+  const deck=p.grade+offset*p.bank;
+  const blend=smooth((Math.abs(offset)-10)/54);
+  return hill+smooth((Math.abs(x)-8)/14)*(deck+(natural-deck)*blend);
 }
 export function suspension(x:number,z:number,a:number,big:boolean) {
   const w = big ? 1.03 : 0.91, d = big ? 1.55 : 1.32;

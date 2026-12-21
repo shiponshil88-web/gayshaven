@@ -1,3 +1,4 @@
+import {mallFloor} from "./mall";
 import {actions,atStadium,duration,formation,sides,sx,sz} from './football';
 import {animateFootball,ballView} from './stadium';
 import {Race,grid,racers} from './race';
@@ -14,7 +15,7 @@ import {
   places,
   State,
   mountain,
-  inForest, forestCenter, districtZ, dealer, station, cellX, northEdge, gym, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ, roofY, onRoof, hospital, cinemaX, suspension, onGravel,
+  mallX,mallZ,inForest, forestCenter, districtZ, dealer, station, cellX, northEdge, gym, fuelStation, fuelZ, parkX, parkZ, towerX, towerZ, roofY, onRoof, hospital, cinemaX, suspension, onGravel,
   eventTime,
   Peer,
 } from "./shared";
@@ -301,7 +302,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     resetMotion();
     look = 0;
     pitch = x===parkX ? .15 : 0;
-    if (i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
+    if (x===mallX || i === 1 || i === 2 || i === 3 || i === 7) pos.drive = false;
   }
   spawnAt(spawn);
   const home = lots[ui.state().me.homes[0]];
@@ -448,7 +449,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     pressed.add(key);
     if (key === "e") interact();
-    if ((key==="v" || key==="f") && (pos.rooftop || (!pos.drive && !pos.ride && near(towerX,towerZ,12.8)))) return ui.toast("Step outside to drive");
+    if ((key==="v" || key==="f") && (pos.rooftop || (!pos.drive && !pos.ride && (near(towerX,towerZ,12.8) || (abs(pos.x-mallX)<22.6 && abs(pos.z-mallZ)<32.6))))) return ui.toast("Step outside to drive");
     if (key === "v") {
       if (pos.drive || pos.ride || (s.me.car && s.me.fuel)) resetMotion();
       if (pos.drive || pos.ride) {
@@ -523,6 +524,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       z < northEdge
     )
       return false;
+    if(pos.drive && abs(x-mallX)<22.6 && abs(z-mallZ)<32.6)return false;
     if(pos.drive && Math.hypot(x-towerX,z-towerZ)<13.7)return false;
     return !land.blocked(x, z, r);
   }
@@ -807,7 +809,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       chassis.pitch += (wheels.pitch-chassis.pitch)*response;
       chassis.roll += (wheels.roll-chassis.roll)*response;
     } else chassis = undefined;
-    const ground = pos.rooftop ? roofY+.06 : chassis?.y ?? height(x,z), rise = chassis?.pitch ?? 0, roll = chassis?.roll ?? 0;
+    const ground = pos.rooftop ? roofY+.06 : chassis?.y ?? height(x,z)+mallFloor(x,z), rise = chassis?.pitch ?? 0, roll = chassis?.roll ?? 0;
     cam.position.set(
       x + cos(a) * (inside ? seat : sin(bob) * 0.034 * stride),
       ground +
@@ -1003,16 +1005,16 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
           : person(scene, teammate?{...p,shirt:teammate.keeper?1:teammate.side+2}:p);
         scene.add(g);
         sign(g, teammate?`${sides[teammate.side]} · ${p.name}`:p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
-        g.position.set(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)) + (p.jump || 0), p.z);
+        g.position.set(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)+mallFloor(p.x,p.z)) + (p.jump || 0), p.z);
         others.set(p.id, (v = { g, key }));
       }
       const oldX=v.g.position.x, oldZ=v.g.position.z;
       if(!!p.rooftop!==!!v.g.userData.rooftop){
         v.g.userData.rooftop=p.rooftop;
-        v.g.position.set(p.x,p.rooftop?roofY+.06:height(p.x,p.z),p.z);
+        v.g.position.set(p.x,p.rooftop?roofY+.06:height(p.x,p.z)+mallFloor(p.x,p.z),p.z);
       }
       v.g.position.lerp(
-        new T.Vector3(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)) + (p.jump || 0), p.z),
+        new T.Vector3(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)+mallFloor(p.x,p.z)) + (p.jump || 0), p.z),
         min(1, dt * 10),
       );
       const slope = p.drive ? suspension(p.x,p.z,p.a,!!p.suv) : undefined;
@@ -1037,12 +1039,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     }
     let hint = "",
       zone =
-        near(parkX,parkZ,52)?"Ittihad Square Park":near(towerX,towerZ,15)?"Qasim Real Estates":near(fuelStation,fuelZ,16)?"Fuel Station":
+        abs(x-mallX)<21 && abs(z-mallZ)<55?"Ahsan Mall":near(parkX,parkZ,52)?"Ittihad Square Park":near(towerX,towerZ,15)?"Qasim Real Estates":near(fuelStation,fuelZ,16)?"Fuel Station":
         abs(x-station)<13 && abs(z-districtZ)<12 ? "Police Station" : inForest(z)
           ? "Poop Elisha Forest"
           : z <= mountain
             ? "The Mountains"
-            : z < forestCenter ? "Mountain trail" : z < -132
+            : z < forestCenter ? "Mountain pass" : z < -132
               ? "Highway"
               : z < -60 && z > -91 && x < 120
                 ? "Green Hill"
