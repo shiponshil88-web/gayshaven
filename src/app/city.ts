@@ -1,3 +1,5 @@
+import {streets} from './roads';
+import {vegetation} from './vegetation';
 import {surface} from './surfaces';
 import {passes} from "./passes";
 import {mall} from "./mall";
@@ -140,8 +142,8 @@ function poseLeg(hip:T.Object3D, forward:number, lift:number) {
   knee.rotation.x = 2*bend;
   knee.children[0].rotation.x = -lean-bend;
 }
-export function walkingSurface(sidewalks:number[][], x:number,z:number) {
-  if(sidewalks.some(([cx,cz,w,d])=>Math.abs(x-cx)<=w && Math.abs(z-cz)<=d))return .155;
+export function walkingSurface(sidewalks:ReturnType<typeof streets>, x:number,z:number) {
+  if(sidewalks.contains(x,z))return .155;
   if(x<=towerX && z>=towerZ-3){
     const curve=Math.hypot(x-towerX,z-towerZ+3);
     if(curve>=16.2 && curve<=28)return curve<18 ? .154 : .062;
@@ -395,18 +397,18 @@ export function city(scene: T.Scene) {
   ) {
     return sign(scene, t, x, y + height(x, z), z, w, r);
   }
-  // Tile the distant terrain; the city keeps its original five-metre grid.
-  const green=surface('turf','#67884f'), dirt=surface('rock','#967657');
-  for (let top = 365; top > northEdge; top -= 500) {
+  // Smaller frustum bounds keep the longer sightline from drawing entire mountain slabs.
+  const green=surface('turf','#609743'), dirt=surface('rock','#967657');
+  for (let top = 365; top > northEdge; top -= 500) for(let column=-750;column<=750;column+=300){
     const rugged = top < mountain+500;
     const terrain = new T.PlaneGeometry(
-      1800,
+      300,
       500,
-      rugged ? 720 : 360,
+      rugged ? 120 : 60,
       rugged ? 250 : 100,
     );
     terrain.rotateX(-Math.PI / 2);
-    terrain.translate(0, 0, top - 250);
+    terrain.translate(column, 0, top - 250);
     const a = terrain.attributes.position;
     for (let i = 0; i < a.count; i++)
       a.setY(i, height(a.getX(i), a.getZ(i)) - 0.03);
@@ -431,9 +433,7 @@ export function city(scene: T.Scene) {
       blending: T.AdditiveBlending,
     }),
     plane = new T.PlaneGeometry();
-  const asphalt = surface('road','#42454c'),
-    paving = surface('curb','#bcbab5'),
-    stone = surface('rock','#837e79'),
+  const stone = surface('rock','#837e79'),
     glass = new T.MeshStandardMaterial({ color: 0x416682, roughness:.15, metalness:.38, envMapIntensity:1.85, emissive: 0xffc570 }),
     light = new T.MeshStandardMaterial({ color: 0xfff0bd, emissive: 0xffe8bd });
   function lamp(x: number, z: number) {
@@ -444,96 +444,10 @@ export function city(scene: T.Scene) {
     b("#444650", x + s * 0.78, 6, z, 1.7, 0.12, 0.15);
     b(light, x + s * 1.58, 5.9, z, 0.72, 0.13, 0.36);
   }
-  const sidewalks:number[][]=[];
-  function road(
-    x: number,
-    z: number,
-    len: number,
-    vertical = false,
-    walk = true,
-  ) {
-    const slope = vertical && z === -75;
-    function stripe(
-      c: Surface,
-      offset: number,
-      y: number,
-      at: number,
-      w: number,
-      d: number,
-    ) {
-      const m = b(
-        c,
-        x + (vertical ? offset : at),
-        y,
-        z + (vertical ? at : offset),
-        vertical ? w : d,
-        0.06,
-        vertical ? d * (slope ? 1.044 : 1) : w,
-      );
-      if (slope) m.rotation.x = 0.29146;
-    }
-    stripe(asphalt, 0, 0.025, 0, 10, len);
-    for (const s of [-1, 1]) {
-      stripe("#dedddb", s * 4.6, 0.067, 0, 0.09, len);
-      if (walk) {
-        const roads = vertical
-          ? z === -75
-            ? [-94, -60]
-            : x === 0
-              ? [-94, -60, -36, -12, 12, 36, 60, 96, 163]
-              : z === 23
-                ? [-60, -36, -12, 12, 36, 60, 96]
-                : x===95 ? [96,163,184] : [96, 163]
-          : z === -94
-            ? [-54, 0, 54]
-            : z === 163
-              ? [-95, -48, 0, 48, 95]
-              : z === 96
-                ? [-357,-127,-96, -48, 0, 48, 96]
-                : [-96, 0, 96];
-        let start = -len / 2;
-        for (const v of [...roads, len / 2 + (vertical ? z : x) + 5]) {
-          const end = v - (vertical ? z : x) - 5;
-          if (end > start) {
-            const mid=(start+end)/2, half=(end-start)/2;
-            sidewalks.push(vertical ? [x+s*5.93,z+mid,0.925,half] : [x+mid,z+s*5.93,half,0.925]);
-            stripe(
-              paving,
-              s * 5.93,
-              0.125,
-              (start + end) / 2,
-              1.85,
-              end - start,
-            );
-          }
-          start = Math.max(end + 10, start);
-        }
-      }
-    }
-    for (let i = -len / 2 + 2; i < len / 2; i += 6)
-      stripe("#ffc439", 0, 0.073, i, 0.16, 3);
-  }
-  for (let top = -142; top > forestCenter; top -= 300) {
-    const len = Math.min(300, top - forestCenter);
-    road(0, top - len / 2, len, true, false);
-  }
+  const sidewalks=streets(scene);
   passes(scene,fixed,rails);
-  road(0, -75, 30, true);
-  road(0, 76, 272, true);
-  road(0, -113, 46, true);
-  road(0, -94, 130);
-  for (const s of [-1, 1]) road(s * 54, -118, 48, true, false);
-  road(0, -142, 118, false, false);
-  for (let i = 0; i < 6; i++) {
-    const z = i * 24 - 60;
-    road(0, z, 200);
-    for (let j = -90; j <= 90; j += 30) if (j) lamp(j, z + 5.5);
-  }
-  for (const x of [-96, 96]) road(x, 23, 166, true);
-  road(-55, 96, 1470);
-  for (const x of [-357,-127]) road(x,140,88,true,false);
-  road(-242,184,240,false,false);
-  road(115.5,184,41,false,false);
+  for(let z=-60;z<=60;z+=24)
+    for(let j=-90;j<=90;j+=30)if(j && Math.abs(j)<90)lamp(j,z+5.5);
   street("← Cinema", -136,104,6);
   street("Cinema",cinemaX-6,176);
   street("Police Station",station+8,178,6);
@@ -543,22 +457,19 @@ export function city(scene: T.Scene) {
   street("Car Dealership",dealer-10,89,6);
   street("Hospital",hospital+6,89);
   street("Siraj Gym →",106,89,6);
-  b(dirt,30,0.02,forestCenter,50,0.06,6);
   street("Poop Elisha Forest · 5,000 m", 8, 56, 8);
   street("Poop Elisha Forest · 1,000 m", 9, forestCenter+1000, 8);
-  road(0, 163, 212);
-  for (const x of [-95, -48, 48, 95]) road(x, 155.5, 119, true);
   for (const z of [-50, -28, -4, 20, 44, 69, 87, 105, 155, 171])
     for (let i = -4; i <= 4; i++) b("#f6f4ee", i, 0.124, z, 0.58, 0.026, 3.2);
   for (const x of [-105, -87, dealer, -57, -38, -9, 9, hospital, 38, 57, 87, 105, gym])
     for (let i = -4; i <= 4; i++)
       b("#f6f4ee", x, 0.124, 96 + i, 3.1, 0.026, 0.58);
   for (let z = forestCenter + 2; z < 205; z += 32)
-    if (z < -156 || z > -60)
+    if (z < -161 || z > -60)
       for (const s of [-1, 1]) {
         if(s!==1 || Math.abs(z-fuelZ)>12) lamp(s * 6, z);
         if (
-          z < -145 &&
+          z <= -177 &&
           !(s===1 && Math.abs(z-fuelZ)<16) &&
           z % 128 !== -94 &&
           z > forest &&
@@ -940,6 +851,7 @@ export function city(scene: T.Scene) {
       1,
       cone,
     );
+  const plants=vegetation(scene);
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
     if(Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57){
@@ -949,30 +861,9 @@ export function city(scene: T.Scene) {
     }
     block(x, z, 0.36, 0.36);
     const h = 4 + rand() * 6;
-    b("#533827", x, h * 0.28, z, 0.4, h * 0.56, 0.4);
-    if (rand() > 0.72)
-      b(
-        rand() > 0.48 ? "#e98529" : "#ae4c19",
-        x,
-        h * 0.72,
-        z,
-        h * 0.64,
-        h * 0.68,
-        h * 0.62,
-        rock,
-      );
-    else
-      for (let k = 0; k < 2; k++)
-        b(
-          k ? "#245541" : "#163d31",
-          x,
-          h * (0.53 + 0.27 * k),
-          z,
-          h * (0.52 - 0.12 * k),
-          h * 0.72,
-          h * (0.52 - 0.12 * k),
-          cone,
-        );
+    const autumn=rand()>.72;
+    if(autumn)rand(); // Keep the original world seed aligned for rocks and collisions.
+    plants.tree(x,z,h,autumn);
   }
   for (let j = 0; j < 850; j++) {
     const z = rand() * 1160 - 945,
@@ -1042,7 +933,8 @@ export function city(scene: T.Scene) {
   for(const x of [-14,0,14])for(const z of [-20,0,20])fixtures.push([mallX+x,mallZ+z,0xffedd0]);
   stadium(scene,fixed,block);
   street("Football Stadium",sx-7,sz+72,8);
-  const portrait=landmarks(scene,fixed,block,facadeLights);
+  const portrait=landmarks(scene,fixed,block,facadeLights,plants.plant);
+  const updatePlants=plants.finish();
   const batches = new Map<string, T.Mesh[]>();
   for (const m of fixed.children as T.Mesh[]) {
     const k =
@@ -1089,6 +981,7 @@ export function city(scene: T.Scene) {
     return false;
   }
   return {
+    updatePlants,
     rails,
     rocks,
     sidewalks,

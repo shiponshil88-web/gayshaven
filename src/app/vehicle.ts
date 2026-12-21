@@ -201,7 +201,7 @@ export function sky(scene: T.Scene) {
     const y = 0.045 + Math.random() * 0.955,
       a = Math.random() * Math.PI * 2,
       r = Math.sqrt(1 - y * y);
-    points.push(r * Math.sin(a) * 555, y * 555, r * Math.cos(a) * 555);
+    points.push(r * Math.sin(a) * 1130, y * 1130, r * Math.cos(a) * 1130);
   }
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(points, 3));

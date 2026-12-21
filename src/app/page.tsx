@@ -80,16 +80,16 @@ function Portrait({ look: l }: { look: Look }) {
           g = d[i + 1],
           b = d[i + 2];
         const top = fallback ? y<.224 && (x<.38||y<.102||x>.616) : l.body
-          ? y < 0.336 && (x < 0.46 || y < 0.128 || (x > 0.61 && y < 0.23))
-          : y < 0.13 && (x < 0.49 || y < 0.064 || (x > 0.6 && y < 0.1));
-        if (top && l.hair && r < 140) {
+          ? y < 0.39 && (x < 0.42 || y < 0.113 || (x > 0.64 && y < 0.18))
+          : y < 0.162 && (x < 0.46 || y < 0.091 || (x > 0.62 && y < 0.112));
+        if (top && l.hair && r < 140 && g < 85) {
           for (let j = 0; j < 3; j++) d[i + j] += dye[j] * (0.26 + g / 115);
         } else if (r > g * 1.23 && r > b * 1.32 && r > 52 && l.skin !== 2) {
           for (let j = 0; j < 3; j++)
             d[i + j] *= Math.pow(tone[j] / [203, 137, 90][j], 0.8);
         } else if (
-          y > (fallback ? .23 : l.body ? 0.32 : 0.25) &&
-          y < (fallback ? .739 : l.body ? 0.65 : 0.78) &&
+          y > (fallback ? .23 : l.body ? 0.36 : 0.31) &&
+          y < (fallback ? .739 : 1) &&
           l.shirt &&
           r < g * 1.3 + 6 &&
           r < 145

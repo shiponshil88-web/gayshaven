@@ -35,7 +35,7 @@ export type Engine = ReturnType<typeof start>;
 export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   const scene = new T.Scene(),
     renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }),
-    cam = new T.PerspectiveCamera(75, 1, 0.035, 650),
+    cam = new T.PerspectiveCamera(75, 1, 0.035, 1150),
     canvas = renderer.domElement;
   root.replaceChildren(canvas);
   renderer.toneMapping=T.ACESFilmicToneMapping;
@@ -69,7 +69,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   sun.shadow.intensity=.78;
   sun.shadow.autoUpdate=false;
   let lastShadow=-Infinity;
-  const fog = (scene.fog = new T.FogExp2(0xd3b7af, 0.0035));
+  const fog = (scene.fog = new T.Fog(0xd3b7af, 34, 620));
   const land = city(scene),
     cab = cockpit(scene, renderer),
     skyBox = sky(scene),
@@ -882,6 +882,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       cam.position.set(cx,max((pos.rooftop?roofY:height(cx,cz))+.22,focus+distance*sin(elevation)),cz);
       cam.lookAt(x,focus,z);
     }
+    land.updatePlants(cam.position);
     skyBox.dome.position.copy(cam.position);
     skyBox.uniforms.day.value = day;
     skyBox.uniforms.time.value = angle;
@@ -892,7 +893,12 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     cinema(abs(x - cinemaX) < 9.8 && z > districtZ-7.88 && z < districtZ+7.95);
     const altitude=abs(sin(angle)), phase=sin(angle)>=0?1:-1;
     const dusk=1-T.MathUtils.smoothstep(altitude,.01,.43);
-    fog.density=pos.rooftop?.00045:phantom.visible?.009:.00265+.00053*(1-day)+.00045*dusk;
+    // Ease out of city haze along the highway, independently of encounter triggers.
+    const openSky=T.MathUtils.smoothstep(-z,80,790);
+    const ridge=T.MathUtils.smoothstep(-z,-forestCenter-80,-mountain+240);
+    const reach=pos.rooftop?1100:620+370*openSky+110*ridge;
+    fog.near=T.MathUtils.damp(fog.near,34+62*openSky+24*ridge,3,dt);
+    fog.far=T.MathUtils.damp(fog.far,reach-64*(1-day)-35*dusk,3,dt);
     fog.color.copy(noon).lerp(sunset,dusk).lerp(midnight,1-day);
     skyBox.uniforms.horizon.value.copy(fog.color);
     environment.update(angle,day);

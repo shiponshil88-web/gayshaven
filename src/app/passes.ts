@@ -9,15 +9,19 @@ export function passes(scene:T.Scene,fixed:T.Group,rails:number[][]){
     const top=side?passStart:forestCenter, length=side?passLength:top-northEdge;
     const samples=Array.from({length:length+1},(_,i)=>{
       const z=top-i, p=passProfile(z,side||1);
-      return {z,split:Math.abs(p.x),x:side?p.x:0,w:side?p.scale:1};
+      const left=side?p:passProfile(z,-1);
+      return {z,split:Math.abs(p.x),left:Math.abs(left.x),x:side?p.x:0,w:side?p.scale:1};
     });
+    // Integrate centreline distance, so bends keep the same dash length and texel scale.
+    const distance=new Float32Array(samples.length);
+    for(let i=1;i<samples.length;i++)distance[i]=distance[i-1]+Math.hypot(1,samples[i].x-samples[i-1].x);
     // Each strip follows the same one-metre stations as the wheel height field.
     function strip(c:Surface,u:number,v:number,lift:number,draw:(i:number,d:number)=>boolean,endLift=lift){
       const points=[],uv=[],indices=[];
       for(const [i,s] of samples.entries()){
         for(const edge of [u,v]){
           const x=s.x+edge*s.w;
-          points.push(x,height(x,s.z)+(edge===u?lift:endLift),s.z);uv.push(edge===u?0:1,i/8);
+          points.push(x,height(x,s.z)+(edge===u?lift:endLift),s.z);uv.push(edge===u?0:1,distance[i]/8);
         }
         if(i && draw(i,s.split)){
           const j=i*2;indices.push(j-2,j-1,j,j,j-1,j+1);
@@ -31,14 +35,19 @@ export function passes(scene:T.Scene,fixed:T.Group,rails:number[][]){
     }
     const level=side ? .067+side*.004 : .055;
     strip(pavement,-5,5,level,()=>true);
-    strip('#606066',-5.55,-5,-.05,(_,d)=>side===-1||d>11||(!side&&d===0),level);
-    strip('#606066',5,5.55,level,(_,d)=>side===1||d>11||(!side&&d===0),-.05);
-    strip('#ffc439',-.08,.08,.088,(i,d)=>i%6<3 && (!side||d>7));
+    function shoulder(i:number,edge:number){
+      if(!side && edge>0 && i<=11)return false;
+      const gap=edge<0?samples[i].left:samples[i].split;
+      return side===edge || gap>10.8 || (!side && gap===0);
+    }
+    strip('#606066',-5.55,-5,-.05,i=>shoulder(i,-1),level);
+    strip('#606066',5,5.55,level,i=>shoulder(i,1),-.05);
+    strip('#ffc439',-.08,.08,.088,(i,d)=>distance[i]%6<3 && (!side||d>7));
     for(const edge of [-1,1]){
       strip('#dedddb',edge*4.6-.055,edge*4.6+.055,.085,(i,d)=>{
-        if(side)return edge===side||d>11;
-        const split=Math.abs(passProfile(samples[i].z,edge).x);
-        return split<.1||split>11;
+        if(side)return edge===side||d>10.2;
+        const split=edge<0?samples[i].left:samples[i].split;
+        return (edge<0||i>11) && (split<.1||split>10.2);
       });
     }
     if(!side)continue;

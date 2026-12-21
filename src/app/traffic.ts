@@ -7,7 +7,7 @@ import { dealer, height, forestCenter, mountain, forest, type Peer } from "./sha
 export function traffic(
   rails:number[][],
   rocks: number[][],
-  sidewalks:number[][],
+  sidewalks:Parameters<typeof walkingSurface>[0],
   onStrike:(pedestrian:Body)=>void,
   bots: Group[],
   residents: Group[],
@@ -196,7 +196,7 @@ export function traffic(
             const hit = resolve(a, b);
             if(hit>0 && player.vehicle && (a===player || b===player)){
               const ped=a===player?b:a;
-              if(pedestrians.has(ped) && sidewalks.some(([x,z,w,d])=>
+              if(pedestrians.has(ped) && sidewalks.bounds.some(([x,z,w,d])=>
                 Math.abs(ped.x-x)<=w+ped.w && Math.abs(ped.z-z)<=d+ped.w &&
                 Math.abs(player.x-x)<w+player.w*Math.abs(Math.cos(player.a))+player.d*Math.abs(Math.sin(player.a)) &&
                 Math.abs(player.z-z)<d+player.d*Math.abs(Math.cos(player.a))+player.w*Math.abs(Math.sin(player.a)))) onStrike(ped);

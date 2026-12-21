@@ -74,7 +74,8 @@ export function insideVilla(p: Peer, lot: number) {
 export type Invitation = { id: string; host: string; name: string; lot: number; expires: number };
 export type VillaEvent = { id: string; lot: number; text: string; until: number };
 export function onGravel(x: number,z: number) {
-  return (x > 5 && x <= 55 && Math.abs(z-forestCenter) <= 3);
+  const dz=Math.abs(z-forestCenter);
+  return x>5 && x<=55 && (dz<=3 || (x<13 && dz<11 && (13-x)**2+(11-dz)**2>=64));
 }
 export const fleet = [
   "Street sedan",

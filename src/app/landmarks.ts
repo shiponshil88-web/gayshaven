@@ -5,7 +5,7 @@ import {parkX,parkZ,towerX,towerZ,roofY} from './shared';
 
 type Block = (x:number,z:number,w:number,d:number)=>void;
 const tau=Math.PI*2;
-export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshStandardMaterial[]) {
+export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshStandardMaterial[],plant:(species:number,x:number,z:number,h:number)=>void) {
   const drum=new T.CylinderGeometry(.5,.5,1,96);
   const globe=new T.SphereGeometry(.5,24,16);
   const white='#eef3f6', steel='#aac4d4', navy='#17384d', gold='#dbab4b';
@@ -109,24 +109,20 @@ export function landmarks(scene:T.Scene,fixed:T.Group,block:Block,lights:T.MeshS
   sign(scene,'E  •  Lobby',towerX,roofY+.1,towerZ+8.65,2.8).rotation.x=-Math.PI/2;
 
   const p=at(parkX,parkZ), stone='#f5dfb7', paving=surface('slab','#d6c6aa');
-  const grass=surface('turf','#599049');
+  const grass=surface('turf','#68a74b');
   p(grass,0,.015,0,1,1,1,new T.CircleGeometry(51,128)).rotation.x=-Math.PI/2;
   for(const [inner,outer] of [[14,21],[32,35],[46,49]]){
     p(paving,0,.052,0,1,1,1,new T.RingGeometry(inner,outer,128)).rotation.x=-Math.PI/2;
     p('#aa9371',0,.055,0,1,1,1,new T.RingGeometry(outer-.27,outer,128)).rotation.x=-Math.PI/2;
   }
   for(let i=0;i<4;i++) p(paving,0,.025+i*.003,0,3.6,.04,98).rotation.y=i*Math.PI/4;
-  const frond=new T.SphereGeometry(.5,8,6), trunk=new T.CylinderGeometry(.17,.32,1,9);
+  const frond=new T.SphereGeometry(.5,8,6);
   for(let i=0;i<24;i++){
     const a=(i+.5)*tau/24;
     for(const r of [25,41]){
       const x=r*Math.sin(a),z=r*Math.cos(a),h=6+1.2*Math.cos(a*7+r);
-      p('#87623e',x,h/2,z,1,h,1,trunk);
+      plant(3,parkX+x,parkZ+z,h/.76);
       block(parkX+x,parkZ+z,.48,.48);
-      for(let j=0;j<9;j++){
-        const angle=j*tau/9+a;
-        p(j%2?'#347538':'#5a9739',x+1.32*Math.sin(angle),h,z+1.32*Math.cos(angle),.88,.32,3.8,frond).rotation.set(j%2?.24:-.28,angle,0,'YXZ');
-      }
       for(let j=-1;j<=1;j++) p('#337236',x+j*.68*Math.cos(a),.36,z-j*.68*Math.sin(a),1.4,.92,1.4,frond);
     }
   }
