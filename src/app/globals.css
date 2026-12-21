@@ -78,10 +78,10 @@ main,
 }
 .portrait {
   position: absolute;
-  left: 34%;
+  left: 36%;
   transform: translateX(-50%);
-  top: 12.6%;
-  height: 99%;
+  top: 6%;
+  height: 116%;
   max-width: 55vw;
   object-fit: contain;
   object-position: bottom;
@@ -843,3 +843,24 @@ summary,
 .footballHud b {font-size:17px}
 .footballHud strong {color:#cbff43}
 .hint.activity:not(:empty){height:auto; width:max-content; max-width:87vw; line-height:1.7; padding:8px 18px; bottom:13%}
+@media(min-width:821px){
+ .scene{background-size:cover;background-position:36% center}
+ .portrait{top:5.5%;left:36%;height:117%;max-width:none;filter:drop-shadow(0 14px 22px #100a1d3d)}
+ .shade{background:linear-gradient(0deg,#090711be,transparent 23%)}
+}
+@media(min-width:821px) and (max-aspect-ratio:1.38){.portrait{left:28%;height:109%}}
+.location{display:flex;gap:10px;align-items:center}
+.circuitJump{order:2;background:#0b0c11bd;backdrop-filter:blur(16px);height:48px;font-size:13px;font-weight:650;border-radius:11px}
+.circuitJump svg,.mine,.timing b,.adjust strong{color:var(--lime)}
+@media(max-width:820px){.circuitJump{display:none}.location{z-index:2}}
+.timing{position:absolute;top:12%;left:2%;padding:16px;border:1px solid var(--line);background:#0c0e14db;backdrop-filter:blur(14px);border-radius:13px;display:grid;gap:9px;font-size:13px;font-variant-numeric:tabular-nums;min-width:205px}
+.timing b{display:flex;gap:9px;align-items:center;font-size:16px}
+.timing strong,.adjust strong{float:right;margin-left:12px}
+.timing button{height:34px;background:#ffffff0e}
+.timing button:hover{background:#ffffff29}
+.lights{position:absolute;top:21%;left:50%;transform:translateX(-50%);font:italic 800 84px 'Barlow Condensed';color:var(--lime);text-shadow:0 5px 18px #0009}
+.adjust{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 22px}
+.adjust label{letter-spacing:1px;margin:0}
+.adjust select,.adjust input,.modal .adjust input{margin:9px 0 0;width:100%;height:28px;cursor:pointer}
+.adjust select{background:#282931;color:white;border:1px solid var(--line);border-radius:5px;padding:3px 8px}
+.garage .vehicleChoice span{flex:1}.garage .vehicleChoice>svg:first-child{width:40px;height:36px}

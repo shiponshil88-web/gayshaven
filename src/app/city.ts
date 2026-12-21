@@ -467,6 +467,7 @@ export function city(scene: T.Scene) {
   for (let z = forestCenter + 2; z < 205; z += 32)
     if (z < -161 || z > -60)
       for (const s of [-1, 1]) {
+        if(s===1 && z===-462)continue;
         if(s!==1 || Math.abs(z-fuelZ)>12) lamp(s * 6, z);
         if (
           z <= -177 &&
@@ -854,7 +855,7 @@ export function city(scene: T.Scene) {
   const plants=vegetation(scene);
   function tree(x: number, z: number) {
     if (x < -118 && x > -366 && z > 58 && z < 195) return;
-    if(Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57){
+    if((Math.abs(x-mallX)<25 && Math.abs(z-mallZ)<57) || (x>5 && Math.abs(z+462)<10) || (x>43 && x<280 && z< -371 && z> -896)){
       // Consume the same height, crown and colour draws as the displaced tree.
       rand();if(rand()>.72)rand();
       return;

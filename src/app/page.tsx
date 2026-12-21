@@ -1,4 +1,7 @@
 "use client";
+import {Garage,Tuning,RacePanel} from './motorsport';
+import {path,at} from './circuit';
+import {CarFront,Flag} from 'lucide-react';
 import {sx,sz,atStadium,sides} from "./football";
 import masculine from "./masculine.webp";
 import feminine from "./feminine.webp";
@@ -49,12 +52,8 @@ function Portrait({ look: l }: { look: Look }) {
   useEffect(() => {
     const im = new Image();
     let gone = false;
-    let fallback=false;
-    im.onerror=()=>{
-      if(gone||fallback)return;
-      fallback=true;
-      im.src=(l.body?feminine:masculine).src;
-    };
+
+
     im.onload = () => {
       if (gone) return;
       const c = ref.current!,
@@ -79,27 +78,25 @@ function Portrait({ look: l }: { look: Look }) {
           r = d[i],
           g = d[i + 1],
           b = d[i + 2];
-        const top = fallback ? y<.224 && (x<.38||y<.102||x>.616) : l.body
-          ? y < 0.39 && (x < 0.42 || y < 0.113 || (x > 0.64 && y < 0.18))
-          : y < 0.162 && (x < 0.46 || y < 0.091 || (x > 0.62 && y < 0.112));
+        const top = y<.3 && (x<.41||y<.124||x>.59);
         if (top && l.hair && r < 140 && g < 85) {
           for (let j = 0; j < 3; j++) d[i + j] += dye[j] * (0.26 + g / 115);
         } else if (r > g * 1.23 && r > b * 1.32 && r > 52 && l.skin !== 2) {
           for (let j = 0; j < 3; j++)
             d[i + j] *= Math.pow(tone[j] / [203, 137, 90][j], 0.8);
         } else if (
-          y > (fallback ? .23 : l.body ? 0.36 : 0.31) &&
-          y < (fallback ? .739 : 1) &&
+          y > .29 &&
+          y < (l.body ? .69 : .78) &&
           l.shirt &&
           r < g * 1.3 + 6 &&
           r < 145
         ) {
-          for (let j = 0; j < 3; j++) d[i + j] += cloth[j] * (0.15 + g / 72);
+          for (let j = 0; j < 3; j++) d[i + j] += cloth[j] * (0.25 + g / 47);
         }
       }
       ctx.putImageData(img, 0, 0);
     };
-    im.src = `/avatar${l.body}.webp`;
+    im.src = (l.body?feminine:masculine).src;
     return () => {
       gone = true;
     };
@@ -133,6 +130,8 @@ const controls = [
   ["Mouse", "Look around"],
   ["Shift", "Sprint / accelerate past highway cruise"],
   ["E", "Interact"],
+  ["G", "Virtual garage"],
+  ["R / I", "Race / invite at circuit"],
   ["V", "Enter / exit car"],
   ["F", "Join nearby driver"],
   ["M", "Live GPS"],
@@ -287,6 +286,7 @@ export default function Page() {
     function keys(e: KeyboardEvent) {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
+      if(ui.current==='garage'&&k==='g'){e.stopImmediatePropagation();close();return;}
       if(ui.current==="photo"){
         if(k==="p" || k==="escape")close();
         else if(k==="enter"){e.preventDefault();game.current?.capture();}
@@ -580,6 +580,7 @@ export default function Page() {
           </form>
           {!playing ? (
             <div className="location">
+              {ownedLot===undefined&&spawn!==places.length-1&&<button className="circuitJump" onClick={()=>{S(places.length-1);D(false)}}><Flag/> Racing Circuit</button>}
               {drop && (
                 <div className="list panel">
                   {places.map(([n], i) => (
@@ -627,6 +628,7 @@ export default function Page() {
               <MapPin />
               {zone} · {clock}
             </span>
+            <button onClick={()=>open('garage')}><CarFront/> Garage <kbd>G</kbd></button>
             <span>
               <Users />
               {state.online} <Coins />
@@ -641,6 +643,7 @@ export default function Page() {
               {match.until>state.now&&<strong>{match.announcement}</strong>}
             </>}
           </div>}
+          {pos && <RacePanel state={state} pos={pos} send={send}/>}
           {pos && <Gps pos={pos} state={state} target={target} />}
           {(hosting!==undefined || invite || !!alerts.length) && <aside className="villaHud">
             {document.pointerLockElement && <small>Alt · Release cursor</small>}
@@ -733,6 +736,7 @@ export default function Page() {
                 {
                   (
                     {
+                      garage:"Virtual garage",tuning:"Tuning bay",
                       dealer: "Car dealership",
                       book: "Instructions",
                       intro: "Instructions",
@@ -749,8 +753,11 @@ export default function Page() {
                 <X />
               </button>
             </div>
+            {menu==='garage'&&state&&<Garage state={state} equip={i=>{const msg=game.current?.equip(i)??'Cannot spawn';if(!msg)close();return msg}}/>}
+            {menu==='tuning'&&state&&<Tuning state={state} send={send} close={close}/>}
             {["book", "intro"].includes(menu) && (
               <>
+                <p>Racing Circuit · Take the highway exit past the fuel station. Press G for your garage, R for a two-lap race or I to invite drivers near the gantry. Enter the pit bay on the right to tune.</p>
                 {book.map((v) => (
                   <p key={v}>{v}</p>
                 ))}
@@ -776,7 +783,7 @@ export default function Page() {
               <>
                 <p>
                   {state.me.car
-                    ? "Switch vehicles at no charge."
+                    ? "Add a vehicle to your garage at no charge."
                     : "200 CC unlocks both vehicles and a full tank."}{" "}
                   Balance: {state.me.coins} CC
                 </p>
@@ -1016,6 +1023,7 @@ function Gps({
   if(goal?.[1]===mallX && z>=-100 && Math.abs(x-mallX)>20){
     wx=z<85 && x<170?96:mallX; wz=96;
   }
+  if(goal?.[0]==='Racing Circuit'&&z< -146&&x<54){wx=Math.abs(z+462)>10?0:64;wz=-462;}
   const scale = Math.min(
     1,
     (r * 0.82) / Math.max(1, Math.hypot(wx - x, wz - z)),
@@ -1038,6 +1046,11 @@ function Gps({
           fill="#665444"
         />
         <g stroke="#737786" strokeWidth="7" fill="none">
+          <path d="M0 -462H64 M64 -519L80 -543V-641L64 -664"/>
+          <polyline points={path} strokeWidth="13"/>
+          <path d="M55 -590H73" stroke="white" strokeWidth="3"/>
+          <rect x="86" y="-598" width="10" height="16" stroke="none" fill="#cbff43"/>
+          {state.circuit?.bots.map((b,i)=>{const v=at(b.meters,b.lane);return <circle key={i} cx={v.x} cy={v.z} r={2} stroke="none" fill="#ff7755"/>})}
           <path d={`M0 ${fuelZ}H${fuelStation+11}`}/>
           <path d={`M0 ${northEdge}V-142 M5 ${forestCenter}H55 M-54 -94V-142H54V-94H-54 M0 -94V212 M-96 -60V215 M96 -60V215 M-48 96V215 M48 96V215 M-48 140A23 23 0 0 0 -25 163 M-106 163H106 M-790 96H680 M-357 96V184H-127V96 M95 184H${station+14}`} />
           {[-60, -36, -12, 12, 36, 60].map((u) => (
@@ -1060,7 +1073,7 @@ function Gps({
           </g>
           {state.match&&<circle cx={state.match.ball.x} cy={state.match.ball.z} r={r*.025} fill="white"/>}
         </g>
-        {[["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
+        {[["Racing Circuit",80,-606],["Tuning",108,-590],["Ahsan Mall",mallX,mallZ+3],["Football Stadium",sx,sz+61],["Ittihad Square Park",parkX,parkZ+29],["Fuel Station",fuelStation,fuelZ+13]].map(([label,u,v])=>(
           <text key={label} x={u} y={v} textAnchor="middle" fontSize={r*.11} fontWeight="bold" stroke="#121b28" paintOrder="stroke" strokeWidth={r*.035} fill="white">{label}</text>
         ))}
         {places.map(([n, u, v]) => (

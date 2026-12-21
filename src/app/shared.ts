@@ -1,3 +1,4 @@
+import type {Tune,Circuit} from "./circuit";
 import {sx,sz,type Match} from "./football";
 export const skin = [
   "#ffe0c1",
@@ -62,6 +63,7 @@ export const places: [string, number, number][] = [
   ["Ittihad Square Park", parkX, parkZ+45],
   ["Football Stadium",sx,sz+71],
   ["Ahsan Mall",mallX,mallZ+41],
+  ["Racing Circuit",80,-575],
 ];
 export const lots = Array.from({ length: 30 }, (_, i) => [
   (i % 6 < 3 ? -1 : 1) * (20 + (i % 3) * 29),
@@ -142,6 +144,7 @@ export function suspension(x:number,z:number,a:number,big:boolean) {
   return {y:(fl+fr+rl+rr)/4, pitch:Math.atan2(fl+fr-rl-rr,4*d), roll:Math.atan2(fr+rr-fl-rl,4*w)};
 }
 export type Peer = Look & {
+  tune?:Tune;
   rooftop?: boolean;
   resting?: { lot: number; side: number; until: number };
   pitch?: number;
@@ -166,6 +169,7 @@ export type Peer = Look & {
   shot: number;
 };
 export type Account = {
+  garage?:Record<number,Tune>;
   fillUntil?: number;
   wantedUntil?: number;
   jail?: {cell:number;until:number;stage:0|1|2;entered?:number};
@@ -181,6 +185,7 @@ export type Account = {
   homes: number[];
 };
 export type State = {
+  circuit?:Circuit;
   match?:Match;
   busted?:number;
   invite?: Invitation;

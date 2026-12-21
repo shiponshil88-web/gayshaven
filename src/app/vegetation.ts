@@ -102,7 +102,7 @@ export function vegetation(scene:T.Scene){
     }
     for(const side of [-1,1]){
       for(let z=-164;z>northEdge;z-=.15+rand()*.82){
-        if(side>0 && (Math.abs(z-fuelZ)<18||Math.abs(z-forestCenter)<16))continue;
+        if(side>0 && (Math.abs(z+462)<9||Math.abs(z-fuelZ)<18||Math.abs(z-forestCenter)<16))continue;
         const p=passProfile(z,side),x=side*(6+rand()**2*6);
         if(Math.abs(x-p.x)>5.9*p.scale)tuft(x,z);
         if(z<mountain && Math.abs(p.x)>18){

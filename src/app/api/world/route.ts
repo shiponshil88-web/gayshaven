@@ -1,3 +1,6 @@
+import { Championship } from '../../championship';
+import { current,defaults,inBay,sanitize } from '../../circuit';
+const championship=new Championship();
 import { Football } from "../../football";
 const football = new Football();
 import { lawTick, type ContactLog } from "../../law";
@@ -125,6 +128,8 @@ async function tick(b: Record<string, any>) {
       m.fuel = 7200;
       await save(key, m);
     }
+    m.garage??={};
+    m.garage[current(m)]??=defaults(current(m));
     await refreshVillas();
     m.homes = Array.from(homes)
       .filter((v) => v[1] === key)
@@ -135,6 +140,7 @@ async function tick(b: Record<string, any>) {
         ...m.look,
         model: m.model,
         variant: m.variant,
+        tune:m.model?undefined:m.garage[current(m)],
         suv: m.suv,
         id: crypto.randomUUID().slice(0, 10),
         x: 0,
@@ -227,7 +233,7 @@ async function tick(b: Record<string, any>) {
     }
     p.speed =
       p.drive && Number.isFinite(b.speed)
-        ? Math.max(-15, Math.min(55, b.speed))
+        ? Math.max(-15, Math.min(70, b.speed))
         : 0;
     p.rooftop = !!b.rooftop && !p.drive && !p.ride && onRoof(p.x,p.z);
     p.jump =
@@ -449,15 +455,20 @@ async function tick(b: Record<string, any>) {
     } else notice = "Owner access only";
   }
   if (act && p.name) {
-    if (act === "car" && near(dealer, 80, 22) && (m.car || m.coins >= 200)) {
+    const garage=m.garage??={};
+    if(act==='tune'&&p.drive&&inBay(p)&&b.tune&&typeof b.tune==='object'&&!m.model&&garage[current(m)]){
+      garage[current(m)]=sanitize(current(m),b.tune);dirty=true;notice='Tuning saved to garage';
+    }
+    if ((act === "car" && near(dealer, 80, 22) && (m.car || m.coins >= 200)) || (act==='equip'&&Number.isInteger(b.variant)&&garage[b.variant]&&m.fuel&&!p.ride)) {
       m.variant = p.variant =
         Number.isInteger(b.variant) && b.variant >= 0 && b.variant < 6
           ? b.variant
           : 0;
+      garage[current(m)]??=defaults(current(m));
       m.suv = p.suv = (m.variant ?? 0) >= 4;
       m.model = p.model = undefined;
       dirty = true;
-      notice = m.suv
+      notice = act==="equip"?"Vehicle equipped":m.suv
         ? "SUV selected · V to drive"
         : "Car selected · V to drive";
     }
@@ -614,8 +625,10 @@ async function tick(b: Record<string, any>) {
     }
   }
   const match=football.tick(players,p,now,b.act,b.move,!!(m.jail||m.fillUntil||m.wantedUntil||admitted||bout?.ids.includes(p.id)));
+  p.tune=m.model?undefined:m.garage?.[current(m)];
+  const circuit=championship.tick(players,p,now,act,!!(m.fuel&&!m.jail&&!m.fillUntil&&!m.wantedUntil&&!admitted&&!match?.roster[p.id]));
   return Response.json({
-    match,
+    circuit,match,
     me: m,
     busted: Math.max(0,...Array.from(c.contacts,h=>h?now-h.since:0)),
     projectile: c.projectile,

@@ -154,7 +154,7 @@ export function streets(scene:T.Scene){
     const path:Path=(t,o)=>[o,z-t*len];
     band(path,asphalt,1,len,-5,5,.055);center(path,len);edge(path,1,len,-1,false);
     let cursor=z;
-    for(const [a,b] of [[fuelZ+7,fuelZ-7],[forestCenter+11,forestCenter]]){
+    for(const [a,b] of [[fuelZ+7,fuelZ-7],[-455,-469],[forestCenter+11,forestCenter]]){
       if(a<=bottom||b>=cursor)continue;
       if(a<cursor)edge((t,o)=>[o,cursor+t*(a-cursor)],1,cursor-a,1,false);
       cursor=b;

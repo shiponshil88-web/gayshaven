@@ -1,3 +1,6 @@
+import {buildTrack,modify} from './track';
+import {at,defaults,delta,gridSpot,inBay,length,locate,nearLine,stamp} from './circuit';
+import {contact} from './physics';
 import {output,reflections} from './lighting';
 import {mallFloor} from "./mall";
 import {actions,atStadium,duration,formation,sides,sx,sz} from './football';
@@ -189,6 +192,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       ? car(scene, ["#663b55", "#dcdcdc", "#5682b5", "#af6637", "#a4ac98"][i%5])
       : person(scene, { ...base, skin: i % 6, shirt: i % 6 }),
   );
+  buildTrack(scene,land.rails);
+  const pack=[1,2,3].map(i=>vehicle(scene,i));
+  let bay=false,onGrid=0,lap=0,lapStart=0,prevS=0,meters=0,lastLap=0,bestLap=0;
   const drawBall=ballView(scene);
   let teamAvatar:T.Group|undefined,kit='',joined=0,keeper=false;
   let race:Race|undefined;
@@ -427,6 +433,18 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         }
       }
     }
+    const meet=s.circuit?.meet,entered=meet?.rows.some(r=>r.id===s.id&&!r.out);
+    if(!player&&key==='g'){ui.open('garage');return;}
+    if(meet&&!meet.end&&entered&&key==='x'){ui.send({act:'quitLap'});return;}
+    if(meet&&!meet.start&&!entered&&['y','n'].includes(key)){
+      if(key==='y'&&(!pos.drive||s.me.wantedUntil||!s.me.fuel))return ui.toast('Enter a fueled car and lose the police first');
+      ui.send({act:key==='y'?'joinLap':'quitLap'});return;
+    }
+    if(meet&&!meet.start&&s.id===meet.host&&key==='r'){ui.send({act:'launchLap'});return;}
+    if(!meet&&nearLine(pos)&&['r','i'].includes(key)){
+      if(!pos.drive||s.me.wantedUntil||!s.me.fuel)return ui.toast('Enter a fueled car and lose the police first');
+      ui.send({act:key==='r'?'quickLap':'inviteLap'});return;
+    }
     if(!race && near(fuelStation,fuelZ,13) && /^[123]$/.test(key)){
       if(pos.ride||!s.me.car||!s.me.fuel||s.me.wantedUntil)return ui.toast('A fueled car and no police pursuit required');
       race=new Race(Number(key)-1);resetMotion();
@@ -648,6 +666,13 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     const paused = !!filling || ui.paused() || !!me?.resting || me?.hp === 0;
     if (paused) blur();
     const matchTime=now+t-received;
+    const meet=s.circuit?.meet,slot=meet?.rows.findIndex(v=>v.id===s.id&&!v.out)??-1;
+    const staged=!!(meet?.start&&!meet.end&&slot>=0&&matchTime<meet.start);
+    if(meet?.start&&!meet.end&&slot>=0&&pos.drive&&(onGrid!==meet.start||staged)){
+      onGrid=meet.start;resetMotion();look=pitch=0;Object.assign(pos,gridSpot(slot));lap=meters=0;
+    }
+    if(!inBay(pos)||!pos.drive)bay=false;
+    else if(!bay&&!paused){bay=true;resetMotion();if(!s.me.model)ui.open('tuning');else ui.toast('Equip a dealership car to tune it');}
     if (!s.me.fuel && pos.drive) speed = 0;
     const forward =
         (down("w") || down("arrowup")) - (down("s") || down("arrowdown")),
@@ -662,7 +687,9 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     const big = !!(pos.ride ? driver?.suv : s.me.suv);
     const eye = big ? 1.77 : 1.38;
     const variant = s.me.variant ?? (s.me.suv ? 4 : 0);
-    const selection = s.me.model || String(variant);
+    const tune=(!s.me.model&&s.me.garage?.[variant])||defaults(variant);
+    const vmax=(big?44:52)*(1+(tune.top-50)*.005);
+    const selection = s.me.model || String(variant)+JSON.stringify(tune);
     if (selection !== exterior) {
       exterior = selection;
       display(
@@ -674,6 +701,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
               : vehicle(new T.Group(), variant)),
       );
     }
+    if(!s.me.model&&parked.userData.setup!==selection){modify(parked,variant,s.me.garage?.[variant]);parked.userData.setup=selection;}
     if (s.me.model && !s.me.suv) load(s.me.model);
     parked.visible = !pos.drive;
     const visible = s.players.filter(
@@ -692,17 +720,17 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       }
     } else if (pos.drive) {
       speed =
-        paused || !s.me.fuel || (race&&race.time<0)
+        paused || staged || !s.me.fuel || (race&&race.time<0)
           ? 0
           : clamp(
               speed +
-                forward * dt * (speed * forward < 0 ? 23 : big ? 8.5 : 10),
+                forward * dt * (speed * forward < 0 ? 23*(.5+tune.brakes*.01) : (big ? 8.5 : 10)*(.6+tune.power*.008)),
               -10,
-              big ? 44 : 52,
+              vmax,
             );
-      speed *= Math.exp(-dt * (down(" ") ? 6 : forward ? 0.07 : 0.78));
+      speed *= Math.exp(-dt * (down(" ") ? 3+tune.brakes*.06 : forward ? 0.07 : 0.78));
       if (onGravel(pos.x,pos.z)) speed *= Math.exp(-dt*0.28);
-      const yaw = turn * dt * clamp(speed * 0.25, -1, 1) * (big ? 1.36 : 1.64);
+      const yaw = turn * dt * clamp(speed * 0.25, -1, 1) * (big ? 1.36 : 1.64)*(.75+tune.grip*.005);
       const oldHeading = pos.a;
       pos.a += yaw * (down(" ") ? 1.55 : 1);
       if (down(" ")) {
@@ -732,17 +760,23 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       pos.drive ? (big ? "suv" : "car") : "walk",
       pos.a,
     );
-    const drag = Math.exp(-dt * (pos.drive ? (down(" ") ? 2 : 7) : 5));
+    const drag = Math.exp(-dt * (pos.drive ? (down(" ") ? 2 : 3+tune.grip*.08) : 5));
     const inputX = dt ? dx / dt : 0,
       inputZ = dt ? dz / dt : 0;
     actor.vx = inputX + slideX * drag;
     actor.vz = inputZ + slideZ * drag;
     if (me?.resting || filling || jail?.stage) actor.inv = 0;
+    const cpu:Peer[]=(s.circuit?.bots??[]).map((b,i)=>{
+      const sample=at(b.meters+b.speed*min(.18,(t-received)/1000),b.lane),g=pack[i];
+      g.position.set(sample.x,9.06,sample.z);g.rotation.y=sample.a;
+      return {...sample,...base,id:'cpu'+i,speed:b.speed,drive:true,ride:'',team:0,hp:100,shot:0};
+    });
+    if(staged)actor.inv=0;
     const impact = simulate(
       actor,
       parked,
       !!s.me.suv,
-      visible.filter(p=>!p.rooftop),
+      visible.filter(p=>!p.rooftop).concat(cpu),
       dt,
       valid,
       (event || (hour >= 3 && hour < 4)) && inForest(pos.z),
@@ -762,7 +796,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       pos.x = actor.x;
       pos.z = actor.z;
       if (pos.drive) {
-        speed = clamp(-sin(pos.a) * actor.vx - cos(pos.a) * actor.vz, -15, 52);
+        speed = clamp(-sin(pos.a) * actor.vx - cos(pos.a) * actor.vz, -15, vmax);
         slideX = actor.vx + speed * sin(pos.a);
         slideZ = actor.vz + speed * cos(pos.a);
       } else {
@@ -815,8 +849,10 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
     if (inside) {
       const wheels = suspension(x,z,a,big);
       if (!chassis || abs(chassis.y-wheels.y)>2) chassis = wheels;
-      const response = 1-Math.exp(-dt*8);
-      chassis.y += (wheels.y-chassis.y)*(1-Math.exp(-dt*14));
+      const stiffness=.4+tune.stiffness*.012;
+      wheels.y+=(tune.height-50)*.002;
+      const response = 1-Math.exp(-dt*8*stiffness);
+      chassis.y += (wheels.y-chassis.y)*(1-Math.exp(-dt*14*stiffness));
       chassis.pitch += (wheels.pitch-chassis.pitch)*response;
       chassis.roll += (wheels.roll-chassis.roll)*response;
     } else chassis = undefined;
@@ -960,7 +996,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       if (q.id === s.id || q.drive || !q.park || q.id === pos.ride) continue;
       let g = parkedPeers.get(q.id);
       const k = [
-        q.model,
+        q.model,JSON.stringify(q.tune),
         q.variant,
         q.suv,
         cache.get(q.model || "")?.uuid,
@@ -971,6 +1007,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
         g =
           cache.get(q.model || "")?.clone() ||
           vehicle(scene, q.variant ?? (q.suv ? 4 : 0));
+        if(!q.model)modify(g,q.variant??(q.suv?4:0),q.tune);
         g.name = k;
         scene.add(g);
         parkedPeers.set(q.id, g);
@@ -1008,7 +1045,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       const key = [
         teammate?.side,teammate?.keeper,
         p.suv,
-        p.variant,
+        p.variant,JSON.stringify(p.tune),
         custom?.uuid,
         p.drive,
         p.name,
@@ -1028,6 +1065,7 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
               : vehicle(scene, p.variant)
           : person(scene, teammate?{...p,shirt:teammate.keeper?1:teammate.side+2}:p);
         scene.add(g);
+        if(p.drive&&!p.model)modify(g,p.variant??(p.suv?4:0),p.tune);
         sign(g, teammate?`${sides[teammate.side]} · ${p.name}`:p.name, 0, p.drive && p.suv ? 2.72 : 2.22, 0, 2.1);
         g.position.set(p.x, (p.rooftop ? roofY+.06 : height(p.x, p.z)+mallFloor(p.x,p.z)) + (p.jump || 0), p.z);
         others.set(p.id, (v = { g, key }));
@@ -1252,6 +1290,22 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
       const gap=Math.round(race.rival.z-z);
       hint=`Tier ${race.tier+1} · ${race.driver.name}  /  Poop Elisha Forest  /  X · Cancel\n`+(race.time<0?`Starting in ${Math.ceil(-race.time)}`:`${Math.round(abs(speed)*3.6)} km/h   ·   ${Math.max(0,Math.round(z-forestCenter))} m left   ·   ${abs(gap)} m ${gap>=0?'ahead':'behind'}   ·   ${race.time.toFixed(1)} s`);
     }
+    if(x>40&&x<280&&z< -370&&z> -900){
+      zone=inBay(pos)?'Tuning Bay':'Racing Circuit';
+      const track=locate(pos);
+      if(pos.drive&&track.d<=9.6&&!staged){
+        const move=delta(track.s-prevS);
+        if(abs(move)>8){lap=meters=0;}
+        else if(lap){
+          meters+=move;
+          if(meters>=length){lastLap=t-lapStart;bestLap=bestLap?min(lastLap,bestLap):lastLap;lap++;meters-=length;lapStart=t;}
+        }else if(prevS>length-8&&track.s<8&&move>0){lap=1;lapStart=t;meters=track.s;}
+        hint+=meet?.rows[slot]?.time?`\nFinished ${stamp(meet.rows[slot].time)}    Last ${stamp(lastLap||undefined)}    Best ${stamp(bestLap||undefined)}`:`\nLap ${lap||1}   ${lap?stamp(t-lapStart):'0:00.00'}    Last ${stamp(lastLap||undefined)}    Best ${stamp(bestLap||undefined)}`;
+      }else {lap=meters=0;}
+      prevS=track.s;
+      if(!pos.drive&&!pos.ride&&nearLine(pos))hint='G · Garage    V · Drive    Start a race under the gantry';
+      if(pos.drive&&inBay(pos)&&!s.me.model){hint+='\nE · Tune car';interact=()=>ui.open('tuning');}
+    }else {lap=meters=prevS=0;}
     if (me?.resting) hint = `Resting · Villa ${me.resting.lot+1}`;
     if(filling){hint="";interact=()=>{};}
     if(jail){
@@ -1285,7 +1339,22 @@ export function start(root: HTMLDivElement, ui: UI, spawn: number) {
   frame = requestAnimationFrame(loop);
   return {
     pos,
-
+    equip(variant:number){
+      const s=ui.state();
+      if(!s.me.garage?.[variant]||!s.me.fuel||pos.ride||pos.rooftop||s.me.jail||s.me.fillUntil||s.me.wantedUntil||race||s.match?.roster[s.id]||s.circuit?.meet?.rows.some(r=>r.id===s.id&&!r.out&&!r.time)||abs(speed)>1||s.players.some(q=>q.ride===s.id||q.id===s.id&&(q.resting||!q.hp)))return 'Stop outside with fuel and leave active events first.';
+      if(land.doors.some(d=>abs(pos.x-d.x)<d.w/2&&pos.z<d.z&&pos.z>d.z-d.d))return 'Step outside to spawn.';
+      const occupied=[...bots,...pack,...land.residents,land.showcase].map(g=>g.position);
+      for(const q of s.players)if(q.id!==s.id){occupied.push(new T.Vector3(q.x,0,q.z));if(!q.drive&&q.park)occupied.push(new T.Vector3(q.park.x,0,q.park.z));}
+      for(const [u,v] of [[0,0],[0,4],[0,-4],[4,0],[-4,0],[0,8],[0,-8]]){
+        const x=pos.x+u*cos(pos.a)+v*sin(pos.a),z=pos.z-u*sin(pos.a)+v*cos(pos.a);
+        if(!valid(x,z)||land.blocked(x,z,3)||occupied.some(q=>Math.hypot(q.x-x,q.z-z)<6)||abs(x-mallX)<24&&abs(z-mallZ)<35||Math.hypot(x-towerX,z-towerZ)<15)continue;
+        const test=body(x,z,'suv',pos.a);
+        if(land.rails.some(([a,b,w,d,r])=>abs(a-x)<w+d+4&&abs(b-z)<w+d+4&&contact(test,{...body(a,b,'car',r),w:w/2+.35,d:d/2+.35})))continue;
+        resetMotion();Object.assign(pos,{x,z,drive:true});parked.visible=false;pitch=look=0;
+        ui.send({act:'equip',variant});return '';
+      }
+      return 'Not enough clearance. Move to an open road.';
+    },
     lock,
     photo: land.photo,
     portrait: land.portrait,
